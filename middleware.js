@@ -274,7 +274,8 @@ export async function middleware(request) {
     }
 
     // All standard admin routes strictly require a cryptographically valid admin session
-    if (!adminToken) {
+    const adminPayload = await verifyJwt(adminToken);
+    if (!adminPayload) {
       return NextResponse.json(
         {
           success: false,
@@ -287,8 +288,7 @@ export async function middleware(request) {
       );
     }
 
-    const adminPayload = await verifyJwt(adminToken);
-    if (!adminPayload || (adminPayload.role !== 'ADMIN' && !adminPayload.is_super_admin)) {
+    if (adminPayload.role !== 'ADMIN' && !adminPayload.is_super_admin) {
       return NextResponse.json(
         {
           success: false,
@@ -311,7 +311,8 @@ export async function middleware(request) {
       return NextResponse.next();
     }
 
-    if (!workerToken) {
+    const workerPayload = await verifyJwt(workerToken);
+    if (!workerPayload) {
       return NextResponse.json(
         {
           success: false,
@@ -324,8 +325,7 @@ export async function middleware(request) {
       );
     }
 
-    const workerPayload = await verifyJwt(workerToken);
-    if (!workerPayload || workerPayload.role !== 'WORKER') {
+    if (workerPayload.role !== 'WORKER') {
       return NextResponse.json(
         {
           success: false,

@@ -19,7 +19,7 @@ export async function GET() {
       data: plans,
       count: plans.length,
       timestamp: new Date().toISOString(),
-    });
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('[API ERROR] GET /api/v1/public/subscriptions/plans:', error.message);
     return NextResponse.json(

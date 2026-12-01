@@ -95,6 +95,11 @@ async function runAuditTests() {
 
   const reqEmpty = createMockRequest({ pathname: '/worker' });
   assert.strictEqual(extractWorkerToken(reqEmpty), null);
+  const staleSession = createMockRequest({
+    pathname: '/api/v1/worker/auth/me',
+    cookies: { worker_session: 'invalid-session' },
+  });
+  assert.strictEqual((await middleware(staleSession)).status, 401);
   passed++;
   console.log('  ✓ 1.2 extractWorkerToken extracts credentials from worker_session cookie and Bearer header');
 
@@ -111,6 +116,9 @@ async function runAuditTests() {
   console.log('  ✓ 1.4 Middleware strictly redirects unauthenticated visits away from /worker');
 
   // Test 1.5: Server-side Invalidation (logoutWorker)
+  await mutateWorkerSessionRegistry((registry) => {
+    registry[sessionId] = { workerId: worker.id, expiresAt: Date.now() + 3600000 };
+  });
   const logoutRes = await logoutWorker(token);
   assert.strictEqual(logoutRes.success, true);
 

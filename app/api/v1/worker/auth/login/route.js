@@ -59,6 +59,13 @@ export async function POST(request) {
 
     return response;
   } catch (error) {
+    if (error.code === 'RATE_LIMIT_EXCEEDED') {
+      return NextResponse.json(
+        { success: false, error: { code: error.code, message: error.message } },
+        { status: 429, headers: { 'Retry-After': String(error.remainingSeconds) } }
+      );
+    }
+
     if (error.code === 'WORKER_ACCOUNT_DISABLED') {
       return NextResponse.json(
         {

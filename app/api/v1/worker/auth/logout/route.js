@@ -23,13 +23,15 @@ export async function POST(request) {
     });
 
     // Invalidate and clear the session cookie
-    response.cookies.set('worker_session', '', {
+    const cookieOptions = {
       path: '/',
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
       maxAge: 0,
-    });
+    };
+    response.cookies.set('worker_session', '', cookieOptions);
+    response.cookies.set('pf_session', '', cookieOptions);
 
     return response;
   } catch (error) {

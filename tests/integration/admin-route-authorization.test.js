@@ -269,6 +269,7 @@ async function runTests() {
       cookies: { admin_session: 'not.a.valid.jwt.cookie.garbage' },
     });
 
+    assert.strictEqual((await middleware(malformedReq)).status, 401);
     const res = await dashboardGet(malformedReq);
     assert.strictEqual(res.status, 401);
     const data = await res.json();
@@ -301,6 +302,7 @@ async function runTests() {
       headers: { authorization: `Bearer ${expiredToken}` },
     });
 
+    assert.strictEqual((await middleware(req)).status, 401);
     const res = await dashboardGet(req);
     assert.strictEqual(res.status, 401, 'Expired token must return 401');
     const data = await res.json();
