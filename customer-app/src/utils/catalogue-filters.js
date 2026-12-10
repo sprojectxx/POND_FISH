@@ -40,9 +40,12 @@ function filterFishCatalogue(fishList = [], { categoryId = null, availability = 
     if (typeof searchQuery === 'string' && searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
       const nameMatch = item.name && item.name.toLowerCase().includes(q);
+      const regionalMatch =
+        (item.teluguName && item.teluguName.toLowerCase().includes(q)) ||
+        (item.regionalName && item.regionalName.toLowerCase().includes(q));
       const descMatch = item.description && item.description.toLowerCase().includes(q);
       const catMatch = item.categoryName && item.categoryName.toLowerCase().includes(q);
-      if (!nameMatch && !descMatch && !catMatch) {
+      if (!nameMatch && !regionalMatch && !descMatch && !catMatch) {
         return false;
       }
     }

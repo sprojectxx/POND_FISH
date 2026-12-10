@@ -32,6 +32,7 @@ export default function OtpVerifyScreen({ routeParams = {}, onNavigate }) {
   const [cursorVisible, setCursorVisible] = useState(true);
   const inputRef = useRef(null);
   const isVerifyingRef = useRef(false);
+  const isResendingRef = useRef(false);
   const isMountedRef = useRef(true);
 
   useEffect(() => {
@@ -50,11 +51,12 @@ export default function OtpVerifyScreen({ routeParams = {}, onNavigate }) {
 
   // Blinking cursor effect for active OTP box
   useEffect(() => {
+    if (otp.length >= 6) return undefined;
     const interval = setInterval(() => {
       setCursorVisible((prev) => !prev);
     }, 530);
     return () => clearInterval(interval);
-  }, []);
+  }, [otp.length]);
 
   // Countdown timer for Resend button
   useEffect(() => {
@@ -86,46 +88,39 @@ export default function OtpVerifyScreen({ routeParams = {}, onNavigate }) {
     if (isMountedRef.current) setLoading(true);
 
     try {
-      let idToken = 'dev-mock-firebase-id-token';
-      try {
-        const fbResult = await verifyFirebasePhoneOtp(cleanOtp);
-        idToken = fbResult?.idToken || idToken;
-      } catch (fbErr) {
-        console.warn('[FIREBASE OTP CONFIRMATION NOTICE]', fbErr?.message);
+      const fbResult = await verifyFirebasePhoneOtp(cleanOtp);
+      if (!isMountedRef.current) return;
+
+      const idToken = fbResult?.idToken;
+      if (!idToken || typeof idToken !== 'string' || !idToken.trim()) {
+        throw new Error('Failed to verify OTP with Firebase. Please try again.');
       }
 
-      let token = `dev-session-${mobileNumber}-${Date.now()}`;
-      let customer = {
-        id: `cust-${mobileNumber}`,
-        name: 'PondFish Customer',
-        mobile_number: mobileNumber,
-        area: 'Indiranagar, Bangalore',
-        address: '12th Main Road, Indiranagar',
-        isProfileComplete: true,
-      };
-      let isProfileComplete = true;
+      const response = await api.verifyOtp({
+        mobileNumber,
+        idToken: idToken.trim(),
+      });
+      if (!isMountedRef.current) return;
 
-      try {
-        const response = await api.verifyOtp({
-          mobileNumber,
-          idToken: idToken.trim(),
-        });
-        if (response && response.success && response.data) {
-          if (response.data.token) token = response.data.token;
-          if (response.data.customer) customer = response.data.customer;
-          if (typeof response.data.isProfileComplete === 'boolean') {
-            isProfileComplete = response.data.isProfileComplete;
-          }
-        }
-      } catch (backendErr) {
-        console.warn('[BACKEND VERIFY OTP NOTICE]', backendErr?.message);
+      if (!response || !response.success || !response.data?.token || !response.data?.customer) {
+        throw new Error(
+          response?.error?.message || response?.message || 'Authentication failed. Please try again.'
+        );
       }
+
+      const { token, customer } = response.data;
+      const isProfileComplete =
+        typeof response.data.isProfileComplete === 'boolean'
+          ? response.data.isProfileComplete
+          : Boolean(customer?.isProfileComplete);
 
       try {
         await saveAuthTokens(token);
       } catch (storageErr) {
-        console.warn('[AUTH STORAGE WARN]', storageErr);
+        console.error('[AUTH STORAGE ERROR]', storageErr);
+        throw new Error('Unable to store your session securely on this device. Please try again.');
       }
+      if (!isMountedRef.current) return;
 
       const authoritativeCustomer = {
         ...customer,
@@ -160,12 +155,17 @@ export default function OtpVerifyScreen({ routeParams = {}, onNavigate }) {
   }
 
   async function handleResendCode() {
-    if (countdown > 0 || resending || loading) return;
-    setResending(true);
-    if (isMountedRef.current) setErrorMessage('');
+    if (countdown > 0 || resending || loading || isResendingRef.current) return;
+    isResendingRef.current = true;
+    if (isMountedRef.current) {
+      setResending(true);
+      setErrorMessage('');
+    }
 
     try {
       await api.sendOtp(mobileNumber);
+      if (!isMountedRef.current) return;
+
       await sendFirebasePhoneOtp(mobileNumber);
       if (isMountedRef.current) {
         setCountdown(COUNTDOWN_SECONDS);
@@ -177,6 +177,7 @@ export default function OtpVerifyScreen({ routeParams = {}, onNavigate }) {
         setErrorMessage(err?.message || 'Failed to resend verification code. Please try again.');
       }
     } finally {
+      isResendingRef.current = false;
       if (isMountedRef.current) {
         setResending(false);
       }
@@ -280,6 +281,7 @@ export default function OtpVerifyScreen({ routeParams = {}, onNavigate }) {
             }}
             editable={!loading}
             autoFocus
+            accessibilityLabel="OTP 6-digit verification code input"
           />
 
           {/* 6 Digit Input Boxes */}
@@ -323,6 +325,8 @@ export default function OtpVerifyScreen({ routeParams = {}, onNavigate }) {
             onPress={() => handleVerifyOtp()}
             disabled={loading}
             activeOpacity={0.88}
+            accessibilityRole="button"
+            accessibilityLabel="Verify and Continue"
           >
             {loading ? (
               <ActivityIndicator color="#FFFFFF" size="small" />

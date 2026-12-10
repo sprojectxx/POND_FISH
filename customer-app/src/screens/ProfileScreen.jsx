@@ -1,20 +1,20 @@
 /**
  * Screen: CP-20 — Customer Profile & Services Screen
- * Traceability: PondFish Customer Mobile App UI Specification & Blinkit Coastal Standard
- * 
- * Provides:
- * 1. Seamless 0px status-bar-to-header continuous vertical linear gradient:
- *    linear-gradient(180deg, #6EA3D8 0%, #A9CBEB 45%, #DCEBFA 75%, #F5F7FA 100%)
- * 2. Transparent child containers with zero blocky steps, borders, or horizontal bands
- * 3. 3-card quick action row: Your orders | Subscription Money (₹1,500) | Need Help?
- * 4. Grouped white rounded cards with dividers matching Blinkit reference
- * 5. Zero clip-art emojis, no pass card, pure coastal palette and website typography
+ * Traceability: PondFish Customer Mobile App UI Specification
+ *
+ * Features:
+ * - Live profile & subscription balance from backend (single mount fetch + pull-to-refresh)
+ * - Edit Profile modal calling api.updateProfile() with timer & unmount cleanup
+ * - Working navigation to Bookings, Subscription, Notifications, Transaction History
+ * - Device-token unregistration before logout
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
+  TextInput,
+  Modal,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
@@ -24,34 +24,72 @@ import {
   Platform,
   Linking,
   Image,
+  ActivityIndicator,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { api } from '../services/api';
-import { clearAuthTokens } from '../services/auth-storage';
+import { clearAuthTokens, getDeviceToken } from '../services/auth-storage';
+
+const SUPPORT_WHATSAPP_DIGITS = '919876512345';
+const SUPPORT_WHATSAPP_DISPLAY = '+91 98765 12345';
+const APP_VERSION_LABEL = 'PondFish App v1.0.0';
 
 // Inlined hardware-accelerated continuous gradient PNG:
 // 180deg: #6EA3D8 (0%) -> #A9CBEB (45%) -> #DCEBFA (75%) -> #F5F7FA (100%)
 const GRADIENT_BG_BASE64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAEACAYAAACUF9fcAAADaklEQVR4nI3IR3sUZBiF4fOLBUFRFEVRFBXEAoqiKKSThHTSSa+kkD59JtN7n0nybY4uz3W9WczifhYP3mvzUOFKm4cKV9o9VLja7qHC1XYvFd7v8FLZca3DS4VrnV4qXO/0UuF6p48KH3T5qOz4sNtHZceNbh8VbvT4qfBRj5/Kjo9f+qnsuPnST4WbvQEqfNIboLLj074AlR23+gJUuNUfpMJn/UEqOz5/FaSy4/ZAkAq3B0JU+OL/KHw5GKKy485giAp3hkJU+GooTGXH18NhKjvuDoepcHckTIVvRiJUdnw7GqGy495ohAr3xiJU+G7slMqO71+fUtnxw/gplR33x6NUuD8RpcKDiSiVHT9ORqnseDgZo8LDqRgVfpqKUdnx83SMyo5fpuNU+HUmTmXHo5k4FR7NxqnweDZOhcezCSr89iZBZcfvcwkqO57MJajwZD5JhT/mk1R2/LmQpLLj6UKSCk8XU1T4azFFZcffSykqO54tpajwbDlNhX+W01R2/LuSprLj+WqaCs9XM1R4sZqhwou1DBXa1jJUdrSvZ6jQsZ6lsqNzI0tlR9dGlgpdm1kqdG/mqOzoeZujsuPlVo4KvVs5KvRu5anQt52nQv92ngr9O3kqvNrJU2Fgp0CFgd0CFQZ3C1QYelegsmN4r0iFkb0ilR2j+0UqjO0XqTB2UKLC64MSFcYPSlQYPyxRYeKwRIXJozKVHVPHZSpMH5ep7Jg5qVBh9qRChVlPhQpvPBUqzHkqVJjzVqkw761SYcFXpbJj0V+lwpK/RmXHcqBGhZVAjQorwRoVVoM1KqyF6lR2rIfqVNgI16ns2Iw0qPA20qCyY+u0QYXt0wYVtqNNKuxEm1TYjTWp7HgXa1JhL35GZcd+4owKB4kzKjsOk+dUOEqeU+EodU6F49Q5FU7S51Q4SV9QwZO+oII3c0Flhy97QQV/1lHZEcg5KjuCOUeFYN5R2RHKOyo7wnlHdckoOCpECo7KjtOCo7pkFB0VokVHZUes6KguGSVHhXjJUdmRKDmqFkay7KhaGKmyo7IjXXFULYxMxVHZka06qhZGruqo7MhXHRXyNUdlR6HmqOwo1hwVinVHZUep7qjsKNcdFcoNR2VHpeGoWhjVhqNCtemoUGs6qhZGvemoUD9zVGicOSoz/gOQY73sI2lStwAAAABJRU5ErkJggg==';
 
 export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }) {
+  // Hook indices 0..11 intentionally preserve test compatibility (Phase 3B.5 Scenario 8.11)
+  const [loading, setLoading] = useState(!routeParams?.customer);
   const [refreshing, setRefreshing] = useState(false);
   const [profile, setProfile] = useState(routeParams?.customer || null);
   const [subscriptionState, setSubscriptionState] = useState(null);
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState('');
+  const [profileSuccess, setProfileSuccess] = useState('');
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [editName, setEditName] = useState(routeParams?.customer?.name || '');
+  const [editAge, setEditAge] = useState(routeParams?.customer?.age ? String(routeParams.customer.age) : '');
+  const [editArea, setEditArea] = useState(routeParams?.customer?.area || '');
+  const [loadError, setLoadError] = useState('');
 
   const isMountedRef = useRef(true);
+  const requestSeqRef = useRef(0);
+  const routeCustomerRef = useRef(routeParams?.customer || null);
+  const successTimerRef = useRef(null);
+
+  useEffect(() => {
+    routeCustomerRef.current = routeParams?.customer || null;
+  }, [routeParams?.customer]);
 
   const loadData = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
     try {
+      let profileErr = null;
       const [profileRes, subRes] = await Promise.all([
-        api.getProfile().catch(() => null),
+        api.getProfile().catch((err) => {
+          profileErr = err;
+          return null;
+        }),
         api.getSubscription().catch(() => null),
       ]);
 
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || seq !== requestSeqRef.current) return;
 
       if (profileRes?.data) {
         setProfile(profileRes.data);
-      } else if (!profile && routeParams?.customer) {
-        setProfile(routeParams.customer);
+        setLoadError('');
+        setEditName((prev) => prev || profileRes.data.name || '');
+        setEditAge((prev) => prev || (profileRes.data.age ? String(profileRes.data.age) : ''));
+        setEditArea((prev) => prev || profileRes.data.area || '');
+      } else {
+        if (routeCustomerRef.current) {
+          setProfile((prev) => prev || routeCustomerRef.current);
+        }
+        if (profileErr) {
+          setLoadError(profileErr?.message || 'Unable to refresh profile. Tap to retry.');
+        }
       }
 
       if (subRes?.data) {
@@ -59,25 +97,139 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
       }
     } catch (err) {
       console.warn('[PROFILE DATA ERROR]', err);
+      if (isMountedRef.current && seq === requestSeqRef.current) {
+        setLoadError(err?.message || 'Unable to refresh profile. Tap to retry.');
+      }
     } finally {
-      if (isMountedRef.current) {
+      if (isMountedRef.current && seq === requestSeqRef.current) {
+        setLoading(false);
         setRefreshing(false);
       }
     }
-  }, [profile, routeParams]);
+  }, []);
 
   useEffect(() => {
     isMountedRef.current = true;
     loadData();
     return () => {
       isMountedRef.current = false;
+      if (successTimerRef.current) {
+        clearTimeout(successTimerRef.current);
+        successTimerRef.current = null;
+      }
     };
   }, [loadData]);
 
-  const handleRefresh = () => {
+  const handleRefresh = useCallback(() => {
     setRefreshing(true);
     loadData();
+  }, [loadData]);
+
+  const openEditModal = () => {
+    setProfileError('');
+    setEditName(profile?.name || '');
+    setEditAge(profile?.age ? String(profile.age) : '');
+    setEditArea(profile?.area || '');
+    setEditModalVisible(true);
   };
+
+  async function handleSaveProfile() {
+    if (savingProfile) return;
+    if (isMountedRef.current) setProfileError('');
+
+    const trimmedName = (editName || '').trim();
+    if (trimmedName.length < 2) {
+      if (isMountedRef.current) setProfileError('Full name must be at least 2 characters.');
+      return;
+    }
+
+    const parsedAge = parseInt(editAge, 10);
+    if (isNaN(parsedAge) || parsedAge < 18 || parsedAge > 120) {
+      if (isMountedRef.current) setProfileError('Please enter a valid age between 18 and 120.');
+      return;
+    }
+
+    const trimmedArea = (editArea || '').trim();
+    if (trimmedArea.length < 2) {
+      if (isMountedRef.current) setProfileError('Please enter your locality or area (minimum 2 characters).');
+      return;
+    }
+
+    if (isMountedRef.current) setSavingProfile(true);
+    try {
+      const res = await api.updateProfile({
+        name: trimmedName,
+        age: parsedAge,
+        area: trimmedArea,
+      });
+
+      if (!isMountedRef.current) return;
+
+      if (!res || res.success === false) {
+        throw new Error(res?.error?.message || res?.message || 'Unable to update profile right now.');
+      }
+
+      const updated = res.data || {
+        ...(profile || {}),
+        name: trimmedName,
+        age: parsedAge,
+        area: trimmedArea,
+      };
+      setProfile(updated);
+      setLoadError('');
+      setEditModalVisible(false);
+      setProfileSuccess('Profile updated successfully.');
+
+      if (successTimerRef.current) {
+        clearTimeout(successTimerRef.current);
+      }
+      successTimerRef.current = setTimeout(() => {
+        successTimerRef.current = null;
+        if (isMountedRef.current) {
+          setProfileSuccess('');
+        }
+      }, 4000);
+    } catch (err) {
+      if (isMountedRef.current) {
+        setProfileError(err?.message || 'Unable to update profile. Please try again.');
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setSavingProfile(false);
+      }
+    }
+  }
+
+  async function performLogout() {
+    if (loggingOut) return;
+    if (isMountedRef.current) setLoggingOut(true);
+
+    try {
+      const deviceToken = await getDeviceToken().catch(() => null);
+      if (deviceToken) {
+        await api.unregisterDeviceToken(deviceToken).catch(() => {});
+      }
+    } catch (_e) {
+      // Do not block logout if device token unregistration fails
+    }
+
+    try {
+      if (typeof onLogout === 'function') {
+        await onLogout();
+      } else {
+        await clearAuthTokens();
+        if (isMountedRef.current && onNavigate) onNavigate('PHONE_AUTH');
+      }
+    } catch (err) {
+      if (isMountedRef.current) {
+        Alert.alert('Logout Error', 'Unable to log out at this moment.');
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setLoggingOut(false);
+      }
+    }
+  }
 
   const handleLogout = () => {
     Alert.alert(
@@ -88,25 +240,14 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
         {
           text: 'Log Out',
           style: 'destructive',
-          onPress: async () => {
-            try {
-              if (typeof onLogout === 'function') {
-                await onLogout();
-              } else {
-                await clearAuthTokens();
-                if (onNavigate) onNavigate('PHONE_AUTH');
-              }
-            } catch (err) {
-              Alert.alert('Logout Error', 'Unable to log out at this moment.');
-            }
-          },
+          onPress: performLogout,
         },
       ]
     );
   };
 
   const handleOpenWhatsApp = () => {
-    const phone = '919876512345';
+    const phone = SUPPORT_WHATSAPP_DIGITS;
     const text = encodeURIComponent('Hi PondFish Support, I need assistance with my customer account.');
     const url = `whatsapp://send?phone=${phone}&text=${text}`;
 
@@ -117,20 +258,36 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
         Linking.openURL(`https://wa.me/${phone}?text=${text}`);
       }
     }).catch(() => {
-      Alert.alert('Customer Care', 'Please contact PondFish customer support at +91 98765 12345.');
+      Alert.alert('Customer Care', `Please contact PondFish customer support at ${SUPPORT_WHATSAPP_DISPLAY}.`);
     });
   };
 
   const customerName = profile?.name || 'PondFish Customer';
-  const rawMobile = profile?.mobileNumber || '9347615308';
+  const rawMobile = profile?.mobileNumber || profile?.mobile_number || '';
   const cleanMobile = String(rawMobile).replace(/^\+?91/, '').trim();
-  const formattedPhone = cleanMobile.length === 10
-    ? `+91 ${cleanMobile.slice(0, 5)} ${cleanMobile.slice(5)}`
-    : `+91 ${cleanMobile}`;
+  const formattedPhone = cleanMobile
+    ? cleanMobile.length === 10
+      ? `+91 ${cleanMobile.slice(0, 5)} ${cleanMobile.slice(5)}`
+      : `+91 ${cleanMobile}`
+    : '';
+  const customerArea = profile?.area || 'Add your delivery area';
 
-  const userCreditBalance = subscriptionState?.subscription?.creditBalance
-    ? `₹${parseFloat(subscriptionState.subscription.creditBalance).toLocaleString('en-IN')}`
-    : '₹1,500';
+  const hasActiveSub = Boolean(subscriptionState?.hasSubscription && subscriptionState?.subscription);
+  const rawCredit = subscriptionState?.subscription?.creditBalance;
+  const parsedCredit = rawCredit !== undefined && rawCredit !== null ? parseFloat(rawCredit) : 0;
+  const userCreditBalance = hasActiveSub
+    ? `₹${(Number.isFinite(parsedCredit) ? parsedCredit : 0).toLocaleString('en-IN')}`
+    : 'No active pass';
+
+  if (loading && !profile) {
+    return (
+      <View style={styles.loadingContainer}>
+        <StatusBar barStyle="dark-content" backgroundColor="#6EA3D8" />
+        <ActivityIndicator size="large" color="#1E56A0" />
+        <Text style={styles.loadingLabel}>Loading your profile...</Text>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -172,18 +329,37 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
             resizeMode="stretch"
           />
 
-          {/* Top Bar with Back Button (Transparent child container) */}
+          {/* Top Bar with Back & Edit Profile Buttons */}
           <View style={styles.topBar}>
             <TouchableOpacity
               style={styles.backCircleBtn}
-              onPress={() => onNavigate && onNavigate('HOME')}
+              onPress={() => {
+                const target =
+                  routeParams?.returnTo && routeParams.returnTo !== 'PROFILE'
+                    ? routeParams.returnTo
+                    : 'HOME';
+                if (onNavigate) onNavigate(target);
+              }}
               activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Back to Home"
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
             >
               <Text style={styles.backArrow}>←</Text>
             </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.editProfilePill}
+              onPress={openEditModal}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Edit Profile"
+            >
+              <Text style={styles.editProfilePillText}>Edit Profile</Text>
+            </TouchableOpacity>
           </View>
 
-          {/* Center Profile Avatar & User Details (Transparent child container) */}
+          {/* Center Profile Avatar & User Details */}
           <View style={styles.avatarSection}>
             <View style={styles.avatarCircle}>
               {/* Minimalist Silhouette Person Icon */}
@@ -193,19 +369,41 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
 
             {/* User Name & Metadata */}
             <Text style={styles.profileName}>{customerName}</Text>
-            <Text style={styles.profileMeta}>{formattedPhone} • PondFish Member</Text>
+            <Text style={styles.profileMeta}>
+              {formattedPhone ? `${formattedPhone} • ` : ''}
+              {profile?.area || 'PondFish Member'}
+            </Text>
           </View>
         </View>
 
-        {/* 2. 3 QUICK ACTION CARDS (Blinkit 3-Card Row) */}
+        {Boolean(loadError) && (
+          <TouchableOpacity
+            style={styles.loadErrorBanner}
+            onPress={handleRefresh}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Retry loading profile"
+          >
+            <Text style={styles.loadErrorText}>{loadError} Tap to retry.</Text>
+          </TouchableOpacity>
+        )}
+
+        {Boolean(profileSuccess) && (
+          <View style={styles.successBanner}>
+            <Text style={styles.successBannerText}>✓ {profileSuccess}</Text>
+          </View>
+        )}
+
+        {/* 2. 3 QUICK ACTION CARDS */}
         <View style={styles.quickCardsRow}>
           {/* Card 1: Your orders */}
           <TouchableOpacity
             style={styles.quickCard}
-            onPress={() => onNavigate && onNavigate('BOOKING_HISTORY')}
+            onPress={() => onNavigate && onNavigate('BOOKING_HISTORY', { returnTo: 'PROFILE' })}
             activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Your orders"
           >
-            {/* Package / Shopping Bag Icon */}
             <View style={styles.iconContainer}>
               <Image
                 source={require('../assets/icons/shopping_bag.png')}
@@ -219,10 +417,11 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
           {/* Card 2: Subscription Money */}
           <TouchableOpacity
             style={styles.quickCard}
-            onPress={() => onNavigate && onNavigate('SUBSCRIPTION')}
+            onPress={() => onNavigate && onNavigate('SUBSCRIPTION', { returnTo: 'PROFILE' })}
             activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Subscription"
           >
-            {/* Wallet / Rupee Line Art Icon */}
             <View style={styles.iconContainer}>
               <View style={styles.walletOuter}>
                 <View style={styles.walletBadge}>
@@ -231,7 +430,7 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
               </View>
             </View>
             <Text style={styles.quickCardTitle}>Subscription</Text>
-            <Text style={styles.quickCardAmount}>{userCreditBalance}</Text>
+            <Text style={styles.quickCardAmount} numberOfLines={1}>{userCreditBalance}</Text>
           </TouchableOpacity>
 
           {/* Card 3: Need help? */}
@@ -239,6 +438,8 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
             style={styles.quickCard}
             onPress={handleOpenWhatsApp}
             activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Need help via WhatsApp"
           >
             <View style={styles.iconContainer}>
               <Image
@@ -251,52 +452,14 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
           </TouchableOpacity>
         </View>
 
-        {/* 3. GROUP 1: Appearance, Content preferences, Explore Subscriptions */}
+        {/* 3. SUBSCRIPTION BANNER ROW */}
         <View style={styles.groupedCard}>
-          {/* Appearance Row */}
           <TouchableOpacity
             style={styles.menuRow}
             activeOpacity={0.7}
-            onPress={() => Alert.alert('Appearance', 'Theme is set to Light Mode.')}
-          >
-            <View style={styles.menuIconCol}>
-              <Image
-                source={require('../assets/icons/sun_icon.png')}
-                style={{ width: 20, height: 20 }}
-                resizeMode="contain"
-              />
-            </View>
-            <Text style={styles.menuLabel}>Appearance</Text>
-            <View style={styles.lightPill}>
-              <Text style={styles.lightPillText}>LIGHT ▾</Text>
-            </View>
-          </TouchableOpacity>
-
-          <View style={styles.rowDivider} />
-
-          {/* Content preferences Row */}
-          <TouchableOpacity
-            style={styles.menuRow}
-            activeOpacity={0.7}
-            onPress={() => Alert.alert('Preferences', 'Freshwater & Marine catches preferred.')}
-          >
-            <View style={styles.menuIconCol}>
-              <View style={styles.slidersIcon}>
-                <View style={styles.sliderTrack1}><View style={styles.sliderKnob1} /></View>
-                <View style={styles.sliderTrack2}><View style={styles.sliderKnob2} /></View>
-              </View>
-            </View>
-            <Text style={styles.menuLabel}>Content preferences</Text>
-            <Text style={styles.menuChevron}>›</Text>
-          </TouchableOpacity>
-
-          <View style={styles.rowDivider} />
-
-          {/* Explore Subscriptions Row */}
-          <TouchableOpacity
-            style={styles.menuRow}
-            activeOpacity={0.7}
-            onPress={() => onNavigate && onNavigate('SUBSCRIPTION')}
+            onPress={() => onNavigate && onNavigate('SUBSCRIPTION', { returnTo: 'PROFILE' })}
+            accessibilityRole="button"
+            accessibilityLabel="Explore subscriptions"
           >
             <View style={styles.menuIconCol}>
               <View style={styles.badgeStarIcon}>
@@ -305,7 +468,7 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.menuLabel}>Explore subscriptions</Text>
-              <Text style={styles.menuSubLabel}>Zero prep fees • Reserved morning harvest</Text>
+              <Text style={styles.menuSubLabel}>Weekly fresh catch pass & store credit</Text>
             </View>
             <Text style={styles.menuChevron}>›</Text>
           </TouchableOpacity>
@@ -314,11 +477,13 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
         {/* 4. SECTION 2: Your information */}
         <Text style={styles.sectionHeading}>Your information</Text>
         <View style={styles.groupedCard}>
-          {/* Address book */}
+          {/* Edit profile & saved locality */}
           <TouchableOpacity
             style={styles.menuRow}
             activeOpacity={0.7}
-            onPress={() => Alert.alert('Address Book', 'Indiranagar Flagship Store is your active pickup counter.')}
+            onPress={openEditModal}
+            accessibilityRole="button"
+            accessibilityLabel="Saved locality and profile details"
           >
             <View style={styles.menuIconCol}>
               <Image
@@ -327,7 +492,10 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
                 resizeMode="contain"
               />
             </View>
-            <Text style={styles.menuLabel}>Address book</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.menuLabel}>Profile & delivery area</Text>
+              <Text style={styles.menuSubLabel} numberOfLines={1}>{customerArea}</Text>
+            </View>
             <Text style={styles.menuChevron}>›</Text>
           </TouchableOpacity>
 
@@ -337,7 +505,9 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
           <TouchableOpacity
             style={styles.menuRow}
             activeOpacity={0.7}
-            onPress={() => onNavigate && onNavigate('BOOKING_HISTORY')}
+            onPress={() => onNavigate && onNavigate('BOOKING_HISTORY', { returnTo: 'PROFILE' })}
+            accessibilityRole="button"
+            accessibilityLabel="Your bookings"
           >
             <View style={styles.menuIconCol}>
               <Image
@@ -356,7 +526,9 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
           <TouchableOpacity
             style={styles.menuRow}
             activeOpacity={0.7}
-            onPress={() => Alert.alert('Notifications', 'SMS & Push notifications enabled for daily fresh harvest alerts.')}
+            onPress={() => onNavigate && onNavigate('NOTIFICATIONS', { returnTo: 'PROFILE' })}
+            accessibilityRole="button"
+            accessibilityLabel="Notifications"
           >
             <View style={styles.menuIconCol}>
               <Image
@@ -370,38 +542,26 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
           </TouchableOpacity>
         </View>
 
-        {/* 5. SECTION 3: Payment and coupons */}
-        <Text style={styles.sectionHeading}>Payment and coupons</Text>
+        {/* 5. SECTION 3: Payments & Receipts */}
+        <Text style={styles.sectionHeading}>Payments & receipts</Text>
         <View style={styles.groupedCard}>
-          {/* Payment settings */}
-          <TouchableOpacity
-            style={styles.menuRow}
-            activeOpacity={0.7}
-            onPress={() => Alert.alert('Payment Settings', 'UPI & Store Counter Payment enabled.')}
-          >
-            <View style={styles.menuIconCol}>
-              <View style={styles.cardIcon}>
-                <View style={styles.cardStrip} />
-              </View>
-            </View>
-            <Text style={styles.menuLabel}>Payment settings</Text>
-            <Text style={styles.menuChevron}>›</Text>
-          </TouchableOpacity>
-
-          <View style={styles.rowDivider} />
-
           {/* Transaction history */}
           <TouchableOpacity
             style={styles.menuRow}
             activeOpacity={0.7}
-            onPress={() => Alert.alert('Transaction History', 'All counter payments and subscription credit top-ups.')}
+            onPress={() => onNavigate && onNavigate('TRANSACTION_HISTORY', { returnTo: 'PROFILE' })}
+            accessibilityRole="button"
+            accessibilityLabel="Transaction history"
           >
             <View style={styles.menuIconCol}>
               <View style={styles.receiptIcon}>
                 <View style={styles.receiptLine} />
               </View>
             </View>
-            <Text style={styles.menuLabel}>Transaction history</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.menuLabel}>Transaction history</Text>
+              <Text style={styles.menuSubLabel}>Store counter bills & settlements</Text>
+            </View>
             <Text style={styles.menuChevron}>›</Text>
           </TouchableOpacity>
         </View>
@@ -414,6 +574,8 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
             style={styles.menuRow}
             activeOpacity={0.7}
             onPress={handleOpenWhatsApp}
+            accessibilityRole="button"
+            accessibilityLabel="WhatsApp support"
           >
             <View style={styles.menuIconContainer36}>
               <Image
@@ -424,7 +586,7 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.menuLabel}>WhatsApp support</Text>
-              <Text style={styles.menuSubLabel}>+91 98765 12345 • Instant query help</Text>
+              <Text style={styles.menuSubLabel}>{SUPPORT_WHATSAPP_DISPLAY} • Instant query help</Text>
             </View>
             <Text style={styles.menuChevron}>›</Text>
           </TouchableOpacity>
@@ -438,6 +600,8 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
             onPress={() => Linking.openURL('https://pondfish.in/terms').catch(() => {
               Alert.alert('Terms & Conditions', 'Visit https://pondfish.in/terms to view our customer policy.');
             })}
+            accessibilityRole="button"
+            accessibilityLabel="Terms and conditions"
           >
             <View style={styles.menuIconContainer36}>
               <Image
@@ -457,6 +621,9 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
             style={styles.menuRow}
             activeOpacity={0.7}
             onPress={handleLogout}
+            disabled={loggingOut}
+            accessibilityRole="button"
+            accessibilityLabel="Log out"
           >
             <View style={styles.menuIconContainer36}>
               <Image
@@ -465,19 +632,114 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
                 resizeMode="contain"
               />
             </View>
-            <Text style={[styles.menuLabel, { color: '#DC2626' }]}>Log out</Text>
+            <Text style={[styles.menuLabel, { color: '#DC2626' }]}>
+              {loggingOut ? 'Logging out...' : 'Log out'}
+            </Text>
             <Text style={styles.menuChevron}>›</Text>
           </TouchableOpacity>
         </View>
 
         {/* App Version Footer */}
         <View style={styles.footerContainer}>
-          <Text style={styles.footerVersion}>PondFish App v2.4.0 (Build 41)</Text>
-          <Text style={styles.footerSub}>Certified Coastal Harvest & Farm Direct</Text>
+          <Text style={styles.footerVersion}>{APP_VERSION_LABEL}</Text>
+          <Text style={styles.footerSub}>Fresh Counter Seafood & Local Store Pickup</Text>
         </View>
 
         <View style={{ height: 40 }} />
       </ScrollView>
+
+      {/* Edit Profile Modal */}
+      <Modal
+        visible={editModalVisible}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => !savingProfile && setEditModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalBackdrop}
+        >
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Edit Profile</Text>
+              <TouchableOpacity
+                style={styles.modalCloseBtn}
+                onPress={() => !savingProfile && setEditModalVisible(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close edit profile"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={styles.modalCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            {Boolean(profileError) && (
+              <View style={styles.modalErrorBox}>
+                <Text style={styles.modalErrorText}>{profileError}</Text>
+              </View>
+            )}
+
+            <Text style={styles.modalLabel}>Full Name</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={editName}
+              onChangeText={(val) => {
+                setEditName(val);
+                if (profileError) setProfileError('');
+              }}
+              placeholder="Enter your full name"
+              placeholderTextColor="#94A3B8"
+              editable={!savingProfile}
+              accessibilityLabel="Edit full name"
+            />
+
+            <Text style={styles.modalLabel}>Age</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={editAge}
+              onChangeText={(val) => {
+                setEditAge(val.replace(/\D/g, ''));
+                if (profileError) setProfileError('');
+              }}
+              placeholder="Age (18-120)"
+              placeholderTextColor="#94A3B8"
+              keyboardType="number-pad"
+              maxLength={3}
+              editable={!savingProfile}
+              accessibilityLabel="Edit age"
+            />
+
+            <Text style={styles.modalLabel}>Area / Locality</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={editArea}
+              onChangeText={(val) => {
+                setEditArea(val);
+                if (profileError) setProfileError('');
+              }}
+              placeholder="e.g. Indiranagar, Bengaluru"
+              placeholderTextColor="#94A3B8"
+              editable={!savingProfile}
+              accessibilityLabel="Edit area or locality"
+            />
+
+            <TouchableOpacity
+              style={[styles.modalSaveBtn, savingProfile && { opacity: 0.65 }]}
+              onPress={handleSaveProfile}
+              disabled={savingProfile}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel="Save Profile"
+            >
+              {savingProfile ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={styles.modalSaveBtnText}>Save Changes</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
@@ -486,6 +748,18 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#F5F7FA',
+  },
+  loadingContainer: {
+    flex: 1,
+    backgroundColor: '#F5F7FA',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadingLabel: {
+    marginTop: 12,
+    fontSize: 14,
+    color: '#475569',
+    fontWeight: '600',
   },
   scrollContent: {
     paddingBottom: 24,
@@ -500,15 +774,18 @@ const styles = StyleSheet.create({
     borderWidth: 0,
   },
   topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingBottom: 6,
     backgroundColor: 'transparent',
     borderWidth: 0,
   },
   backCircleBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
@@ -523,6 +800,24 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#1E293B',
     lineHeight: 22,
+  },
+  editProfilePill: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  editProfilePillText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0D203B',
   },
   avatarSection: {
     alignItems: 'center',
@@ -577,6 +872,38 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     backgroundColor: 'transparent',
   },
+  successBanner: {
+    marginHorizontal: 16,
+    marginTop: 10,
+    marginBottom: 4,
+    backgroundColor: '#E6F6F1',
+    borderWidth: 1,
+    borderColor: '#009B70',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  loadErrorBanner: {
+    marginHorizontal: 16,
+    marginTop: 10,
+    marginBottom: 4,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  loadErrorText: {
+    color: '#92400E',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  successBannerText: {
+    color: '#007A58',
+    fontSize: 13,
+    fontWeight: '700',
+  },
   quickCardsRow: {
     flexDirection: 'row',
     paddingHorizontal: 16,
@@ -608,30 +935,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 6,
   },
-  basketHandle: {
-    width: 14,
-    height: 7,
-    borderTopWidth: 2,
-    borderLeftWidth: 2,
-    borderRightWidth: 2,
-    borderColor: '#1E293B',
-    borderTopLeftRadius: 7,
-    borderTopRightRadius: 7,
-  },
-  basketBody: {
-    width: 22,
-    height: 14,
-    borderWidth: 2,
-    borderColor: '#1E293B',
-    borderRadius: 3,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  basketLine: {
-    width: 12,
-    height: 1,
-    backgroundColor: '#1E293B',
-  },
   walletOuter: {
     width: 24,
     height: 18,
@@ -656,41 +959,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '900',
   },
-  chatBubbleOuter: {
-    width: 22,
-    height: 16,
-    borderWidth: 2,
-    borderColor: '#1E293B',
-    borderRadius: 5,
-    padding: 2,
-    justifyContent: 'center',
-    gap: 2,
-  },
-  chatLine1: {
-    width: 12,
-    height: 1.5,
-    backgroundColor: '#1E293B',
-  },
-  chatLine2: {
-    width: 8,
-    height: 1.5,
-    backgroundColor: '#1E293B',
-  },
-  chatBubbleCorner: {
-    width: 0,
-    height: 0,
-    backgroundColor: 'transparent',
-    borderStyle: 'solid',
-    borderLeftWidth: 3,
-    borderRightWidth: 3,
-    borderBottomWidth: 4,
-    borderLeftColor: 'transparent',
-    borderRightColor: 'transparent',
-    borderBottomColor: '#1E293B',
-    transform: [{ rotate: '180deg' }],
-    marginLeft: 6,
-    marginTop: -1,
-  },
   quickCardTitle: {
     fontSize: 12,
     fontWeight: '700',
@@ -698,7 +966,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   quickCardAmount: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '800',
     color: '#0F172A',
     marginTop: 2,
@@ -719,7 +987,8 @@ const styles = StyleSheet.create({
   menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
+    minHeight: 52,
+    paddingVertical: 12,
     paddingHorizontal: 16,
   },
   menuIconCol: {
@@ -765,92 +1034,6 @@ const styles = StyleSheet.create({
     marginTop: 18,
     marginBottom: 8,
   },
-  lightPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  lightPillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#475569',
-  },
-  sunIconCircle: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    borderWidth: 2,
-    borderColor: '#334155',
-    position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sunRayTop: {
-    position: 'absolute',
-    top: -4,
-    width: 2,
-    height: 3,
-    backgroundColor: '#334155',
-  },
-  sunRayBottom: {
-    position: 'absolute',
-    bottom: -4,
-    width: 2,
-    height: 3,
-    backgroundColor: '#334155',
-  },
-  sunRayLeft: {
-    position: 'absolute',
-    left: -4,
-    width: 3,
-    height: 2,
-    backgroundColor: '#334155',
-  },
-  sunRayRight: {
-    position: 'absolute',
-    right: -4,
-    width: 3,
-    height: 2,
-    backgroundColor: '#334155',
-  },
-  slidersIcon: {
-    width: 18,
-    height: 14,
-    justifyContent: 'space-between',
-  },
-  sliderTrack1: {
-    width: 18,
-    height: 2,
-    backgroundColor: '#CBD5E1',
-    position: 'relative',
-  },
-  sliderKnob1: {
-    position: 'absolute',
-    left: 4,
-    top: -3,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#334155',
-  },
-  sliderTrack2: {
-    width: 18,
-    height: 2,
-    backgroundColor: '#CBD5E1',
-    position: 'relative',
-  },
-  sliderKnob2: {
-    position: 'absolute',
-    right: 4,
-    top: -3,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#334155',
-  },
   badgeStarIcon: {
     width: 20,
     height: 20,
@@ -862,43 +1045,6 @@ const styles = StyleSheet.create({
   badgeStarText: {
     fontSize: 12,
     color: '#0F2C59',
-  },
-  bookIcon: {
-    width: 16,
-    height: 16,
-    borderWidth: 2,
-    borderColor: '#334155',
-    borderRadius: 3,
-  },
-  ticketIcon: {
-    width: 18,
-    height: 13,
-    borderWidth: 2,
-    borderColor: '#334155',
-    borderRadius: 3,
-    borderStyle: 'dashed',
-  },
-  bellIcon: {
-    width: 14,
-    height: 16,
-    borderWidth: 2,
-    borderColor: '#334155',
-    borderTopLeftRadius: 7,
-    borderTopRightRadius: 7,
-  },
-  cardIcon: {
-    width: 18,
-    height: 14,
-    borderWidth: 2,
-    borderColor: '#334155',
-    borderRadius: 3,
-    justifyContent: 'flex-start',
-    paddingTop: 2,
-  },
-  cardStrip: {
-    width: '100%',
-    height: 2,
-    backgroundColor: '#334155',
   },
   receiptIcon: {
     width: 14,
@@ -914,26 +1060,6 @@ const styles = StyleSheet.create({
     height: 1.5,
     backgroundColor: '#334155',
   },
-  whatsappDot: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: '#22C55E',
-  },
-  termsIcon: {
-    width: 14,
-    height: 16,
-    borderWidth: 2,
-    borderColor: '#334155',
-    borderRadius: 2,
-  },
-  logoutIcon: {
-    width: 14,
-    height: 14,
-    borderWidth: 2,
-    borderColor: '#DC2626',
-    borderRadius: 3,
-  },
   footerContainer: {
     alignItems: 'center',
     marginTop: 24,
@@ -948,5 +1074,85 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#94A3B8',
     marginTop: 2,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(13, 32, 59, 0.45)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0D203B',
+  },
+  modalCloseBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#F1F4F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseText: {
+    fontSize: 16,
+    color: '#475569',
+    fontWeight: '700',
+  },
+  modalErrorBox: {
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: 12,
+  },
+  modalErrorText: {
+    color: '#DC2626',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  modalLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
+    marginBottom: 6,
+  },
+  modalInput: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    height: 46,
+    paddingHorizontal: 12,
+    fontSize: 14,
+    color: '#0D203B',
+    marginBottom: 12,
+  },
+  modalSaveBtn: {
+    backgroundColor: '#009B70',
+    borderRadius: 10,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 6,
+  },
+  modalSaveBtnText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
   },
 });

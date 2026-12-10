@@ -21,20 +21,27 @@ import {
 
 // Ensure global Plus Jakarta Sans font default is active across the application
 const globalDefaultFont = {
-  fontFamily: Platform.select({
-    ios: 'Plus Jakarta Sans',
-    android: 'PlusJakartaSans',
-    default: 'PlusJakartaSans',
-  }),
+  fontFamily:
+    Platform && typeof Platform.select === 'function'
+      ? Platform.select({
+          ios: 'Plus Jakarta Sans',
+          android: 'PlusJakartaSans',
+          default: 'PlusJakartaSans',
+        })
+      : 'PlusJakartaSans',
 };
-if (Text.defaultProps == null) {
-  Text.defaultProps = {};
+if (Text) {
+  if (Text.defaultProps == null) {
+    Text.defaultProps = {};
+  }
+  Text.defaultProps.style = globalDefaultFont;
 }
-Text.defaultProps.style = globalDefaultFont;
-if (TextInput.defaultProps == null) {
-  TextInput.defaultProps = {};
+if (TextInput) {
+  if (TextInput.defaultProps == null) {
+    TextInput.defaultProps = {};
+  }
+  TextInput.defaultProps.style = globalDefaultFont;
 }
-TextInput.defaultProps.style = globalDefaultFont;
 import { colors } from './src/theme/colors';
 import { api, setUnauthorizedHandler } from './src/services/api';
 import { getAuthTokens, clearAuthTokens } from './src/services/auth-storage';
@@ -69,22 +76,6 @@ import { executeSessionLogout } from './src/utils/session-controller';
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState('SPLASH');
-  const [isKeyboardVisible, setKeyboardVisible] = useState(false);
-
-  useEffect(() => {
-    const showSub = Keyboard.addListener(
-      Platform.OS === 'android' ? 'keyboardDidShow' : 'keyboardWillShow',
-      () => setKeyboardVisible(true)
-    );
-    const hideSub = Keyboard.addListener(
-      Platform.OS === 'android' ? 'keyboardDidHide' : 'keyboardWillHide',
-      () => setKeyboardVisible(false)
-    );
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
   const [screenParams, setScreenParams] = useState({});
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isProfileComplete, setIsProfileComplete] = useState(false);
@@ -99,6 +90,26 @@ export default function App() {
     isAllBookable: true,
   });
   const cartCount = cartSummary?.totalItems || 0;
+  const [isKeyboardVisible, setKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    if (!Keyboard || typeof Keyboard.addListener !== 'function') {
+      return undefined;
+    }
+    const isAndroid = Platform?.OS === 'android';
+    const showSub = Keyboard.addListener(
+      isAndroid ? 'keyboardDidShow' : 'keyboardWillShow',
+      () => setKeyboardVisible(true)
+    );
+    const hideSub = Keyboard.addListener(
+      isAndroid ? 'keyboardDidHide' : 'keyboardWillHide',
+      () => setKeyboardVisible(false)
+    );
+    return () => {
+      showSub?.remove?.();
+      hideSub?.remove?.();
+    };
+  }, []);
 
   const isFetchingCartRef = useRef(false);
 
@@ -113,7 +124,10 @@ export default function App() {
         return;
       }
       if (res.data?.summary) {
-        setCartSummary(res.data.summary);
+        setCartSummary({
+          ...res.data.summary,
+          items: Array.isArray(res.data.items) ? res.data.items : [],
+        });
       }
     } catch {
       // Unauthenticated or network error; keep current cart summary
@@ -170,17 +184,8 @@ export default function App() {
   const handleUnauthorized = useCallback(async (rejectedToken) => {
     if (isLoggingOutRef.current) return;
 
-    if (typeof rejectedToken === 'string' && (rejectedToken.startsWith('dev-session-') || rejectedToken.includes('dev-'))) {
-      console.warn('[AUTH] Ignored 401 for dev session token:', rejectedToken);
-      return;
-    }
-
     try {
       const current = await getAuthTokens();
-      if (typeof current?.token === 'string' && (current.token.startsWith('dev-session-') || current.token.includes('dev-'))) {
-        console.warn('[AUTH] Ignored 401 because stored token is dev session:', current.token);
-        return;
-      }
 
       // If the customer has an active token in Keystore:
       if (current?.token) {
@@ -258,7 +263,13 @@ export default function App() {
       setIsAuthenticated(true);
     }
 
-    setScreenParams((prev) => ({ ...prev, ...params }));
+    setScreenParams((prev) => {
+      const next = { ...prev, ...params };
+      if (!params || !Object.prototype.hasOwnProperty.call(params, 'returnTo')) {
+        delete next.returnTo;
+      }
+      return next;
+    });
     setCurrentScreen(decision.nextScreen);
   }
 
@@ -287,6 +298,39 @@ export default function App() {
         setCurrentScreen('CART');
         return true;
       }
+      if (currentScreen === 'BILL_REVIEW') {
+        setCurrentScreen('SCAN_BILL');
+        return true;
+      }
+      if (currentScreen === 'BOOKING_CONFIRMATION') {
+        setScreenParams((prev) => {
+          const next = { ...prev };
+          delete next.returnTo;
+          return next;
+        });
+        setCurrentScreen('BOOKING_HISTORY');
+        return true;
+      }
+      if (
+        currentScreen === 'FISH_DETAILS' ||
+        currentScreen === 'NOTIFICATIONS' ||
+        currentScreen === 'TRANSACTION_HISTORY' ||
+        currentScreen === 'SUBSCRIPTION' ||
+        (currentScreen === 'PROFILE' && screenParams?.returnTo) ||
+        (currentScreen === 'BOOKING_HISTORY' && screenParams?.returnTo)
+      ) {
+        const backTarget =
+          screenParams?.returnTo && screenParams.returnTo !== currentScreen
+            ? screenParams.returnTo
+            : 'HOME';
+        setScreenParams((prev) => {
+          const next = { ...prev };
+          delete next.returnTo;
+          return next;
+        });
+        setCurrentScreen(backTarget);
+        return true;
+      }
       if (currentScreen === 'HOME') {
         BackHandler.exitApp();
         return true;
@@ -300,21 +344,25 @@ export default function App() {
 
     const backHandler = BackHandler.addEventListener('hardwareBackPress', backAction);
     return () => backHandler.remove();
-  }, [currentScreen, isProfileComplete]);
+  }, [currentScreen, isProfileComplete, screenParams?.returnTo]);
 
   const handleCartUpdated = useCallback((cartData) => {
     if (!isAuthenticated) return;
     if (cartData?.summary) {
-      setCartSummary(cartData.summary);
+      setCartSummary({
+        ...cartData.summary,
+        ...(Array.isArray(cartData.items) ? { items: cartData.items } : {}),
+      });
     } else if (Array.isArray(cartData?.items)) {
       setCartSummary((prev) => ({
         ...prev,
         totalItems: cartData.items.length,
+        items: cartData.items,
       }));
     }
   }, [isAuthenticated]);
 
-  // Hide bottom navigation during initial auth, splash, mandatory profile completion, and checkout/details flows
+  // Hide bottom navigation during initial auth, splash, mandatory profile completion, and sub-flow screens
   const showBottomNav = AUTHENTICATED_SCREENS.includes(currentScreen) &&
     isProfileComplete &&
     currentScreen !== 'SPLASH' &&
@@ -323,7 +371,12 @@ export default function App() {
     currentScreen !== 'PROFILE_COMPLETION' &&
     currentScreen !== 'FISH_DETAILS' &&
     currentScreen !== 'CHECKOUT' &&
-    currentScreen !== 'CART';
+    currentScreen !== 'CART' &&
+    currentScreen !== 'BILL_REVIEW' &&
+    currentScreen !== 'TRANSACTION_RESULT' &&
+    currentScreen !== 'NOTIFICATIONS' &&
+    currentScreen !== 'SUBSCRIPTION' &&
+    currentScreen !== 'TRANSACTION_HISTORY';
 
   const isProfile = currentScreen === 'PROFILE';
 

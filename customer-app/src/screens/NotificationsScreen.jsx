@@ -23,6 +23,7 @@ import {
   RefreshControl,
   ActivityIndicator,
   StatusBar,
+  Alert,
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { api } from '../services/api';
@@ -35,7 +36,7 @@ const CATEGORIES = [
   { key: 'SYSTEM', label: 'System' },
 ];
 
-export default function NotificationsScreen({ onNavigate }) {
+export default function NotificationsScreen({ routeParams = {}, onNavigate }) {
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -99,6 +100,9 @@ export default function NotificationsScreen({ onNavigate }) {
   }, [selectedCategory, fetchNotifications]);
 
   async function handleNotificationPress(item) {
+    const typeUpper = (item.type || '').toUpperCase();
+    const willNavigate = typeUpper === 'BOOKING' || typeUpper === 'SUBSCRIPTION' || typeUpper === 'DELIVERY';
+
     // Optimistically update read state in UI
     if (!item.read) {
       setNotifications((prev) =>
@@ -110,17 +114,25 @@ export default function NotificationsScreen({ onNavigate }) {
         await api.markNotificationRead(item.id);
       } catch (e) {
         console.warn('[MARK READ FAILED]', e.message);
+        if (isMountedRef.current && !willNavigate) {
+          setNotifications((prev) =>
+            prev.map((n) => (n.id === item.id ? { ...n, read: false } : n))
+          );
+          setUnreadCount((prev) => prev + 1);
+        }
       }
+      if (!isMountedRef.current) return;
     }
 
     // Documented Deep Link Routing (CP-10 Spec Section 63)
-    const typeUpper = (item.type || '').toUpperCase();
-    if (typeUpper === 'BOOKING') {
-      onNavigate('BOOKING_HISTORY');
-    } else if (typeUpper === 'SUBSCRIPTION') {
-      onNavigate('SUBSCRIPTION');
-    } else if (typeUpper === 'DELIVERY') {
-      onNavigate('HOME');
+    if (typeof onNavigate === 'function') {
+      if (typeUpper === 'BOOKING') {
+        onNavigate('BOOKING_HISTORY', { returnTo: 'NOTIFICATIONS' });
+      } else if (typeUpper === 'SUBSCRIPTION') {
+        onNavigate('SUBSCRIPTION', { returnTo: 'NOTIFICATIONS' });
+      } else if (typeUpper === 'DELIVERY') {
+        onNavigate('LIVE_TRACKING', { returnTo: 'NOTIFICATIONS' });
+      }
     }
   }
 
@@ -129,12 +141,18 @@ export default function NotificationsScreen({ onNavigate }) {
     try {
       setMarkingAll(true);
       await api.markAllNotificationsRead();
+      if (!isMountedRef.current) return;
       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
       setUnreadCount(0);
     } catch (err) {
       console.warn('[MARK ALL READ ERROR]', err.message);
+      if (isMountedRef.current) {
+        Alert.alert('Unable to Update', err?.message || 'Could not mark notifications as read. Please try again.');
+      }
     } finally {
-      setMarkingAll(false);
+      if (isMountedRef.current) {
+        setMarkingAll(false);
+      }
     }
   }
 
@@ -206,14 +224,22 @@ export default function NotificationsScreen({ onNavigate }) {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.bgMain} />
+      <StatusBar barStyle="dark-content" backgroundColor={colors.bgMain} />
 
       {/* Header */}
       <View style={styles.appBar}>
         <TouchableOpacity
           style={styles.backButton}
-          onPress={() => onNavigate('HOME')}
+          onPress={() => {
+            const target =
+              routeParams?.returnTo && routeParams.returnTo !== 'NOTIFICATIONS'
+                ? routeParams.returnTo
+                : 'PROFILE';
+            if (onNavigate) onNavigate(target);
+          }}
           activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
         >
           <Text style={styles.backButtonText}>←</Text>
         </TouchableOpacity>
@@ -338,9 +364,9 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: colors.bgSurface,
     alignItems: 'center',
     justifyContent: 'center',
@@ -361,26 +387,28 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   headerBadge: {
-    backgroundColor: colors.accent,
-    paddingHorizontal: 6,
+    backgroundColor: '#2583D8',
+    paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 10,
   },
   headerBadgeText: {
     fontSize: 11,
     fontWeight: '800',
-    color: '#000000',
+    color: '#FFFFFF',
   },
   markAllButton: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 6,
-    backgroundColor: colors.bgSurface,
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: '#EBF4FC',
   },
   markAllButtonText: {
     fontSize: 12,
     fontWeight: '700',
-    color: colors.accent,
+    color: '#1E56A0',
   },
   tabsContainer: {
     backgroundColor: colors.bgCard,
@@ -393,28 +421,31 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   tabButton: {
+    minHeight: 36,
+    justifyContent: 'center',
     paddingHorizontal: 14,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: 20,
     backgroundColor: colors.bgSurface,
     borderWidth: 1,
     borderColor: colors.border,
   },
   tabButtonActive: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
+    backgroundColor: '#0D203B',
+    borderColor: '#0D203B',
   },
   tabButtonText: {
     fontSize: 13,
     fontWeight: '600',
-    color: colors.textMuted,
+    color: colors.textSecondary,
   },
   tabButtonTextActive: {
-    color: '#000000',
+    color: '#FFFFFF',
     fontWeight: '700',
   },
   listContent: {
     padding: 16,
+    paddingBottom: 32,
     gap: 12,
   },
   card: {
@@ -425,8 +456,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   cardUnread: {
-    borderColor: colors.accent,
-    backgroundColor: '#0F1A1B',
+    borderColor: '#2583D8',
+    backgroundColor: '#EBF4FC',
   },
   cardHeaderRow: {
     flexDirection: 'row',
@@ -437,7 +468,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: colors.bgSurface,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
@@ -451,19 +482,19 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   cardTitleUnread: {
-    color: '#FFFFFF',
+    color: '#0D203B',
     fontWeight: '800',
   },
   cardTime: {
     fontSize: 11,
-    color: colors.textMuted,
+    color: colors.textSecondary,
     marginTop: 2,
   },
   unreadDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: colors.accent,
+    backgroundColor: '#2583D8',
     marginLeft: 8,
   },
   cardMessage: {
@@ -517,14 +548,16 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   retryButton: {
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: 8,
-    backgroundColor: colors.accent,
+    backgroundColor: '#0D203B',
   },
   retryButtonText: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#000000',
+    color: '#FFFFFF',
   },
 });

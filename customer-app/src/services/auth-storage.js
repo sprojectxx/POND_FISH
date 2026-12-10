@@ -294,14 +294,17 @@ export async function saveDeviceToken(deviceToken) {
     return false;
   }
   const trimmed = deviceToken.trim();
-  cachedDeviceToken = trimmed;
   return enqueueStorageMutation(async () => {
     try {
-      await Keychain.setGenericPassword('deviceToken', trimmed, {
+      const setRes = await Keychain.setGenericPassword('deviceToken', trimmed, {
         service: DEVICE_TOKEN_SERVICE_KEY,
         securityLevel: Keychain.SECURITY_LEVEL.SECURE_HARDWARE,
         storage: Keychain.STORAGE_TYPE.KEYSTORE,
       });
+      if (setRes === false) {
+        return false;
+      }
+      cachedDeviceToken = trimmed;
       return true;
     } catch (err) {
       console.warn('[AUTH STORAGE] Could not persist device token to Keystore');
@@ -312,13 +315,14 @@ export async function saveDeviceToken(deviceToken) {
 
 /**
  * Retrieve securely stored FCM device registration token.
+ * Awaits in-flight storage mutations so reads stay consistent with concurrent saves/clears.
  * @returns {Promise<string|null>}
  */
 export async function getDeviceToken() {
-  if (cachedDeviceToken) {
-    return cachedDeviceToken;
-  }
   return storageMutationQueue.then(async () => {
+    if (cachedDeviceToken) {
+      return cachedDeviceToken;
+    }
     try {
       const creds = await Keychain.getGenericPassword({
         service: DEVICE_TOKEN_SERVICE_KEY,
@@ -339,12 +343,15 @@ export async function getDeviceToken() {
  * @returns {Promise<boolean>}
  */
 export async function clearDeviceToken() {
-  cachedDeviceToken = null;
   return enqueueStorageMutation(async () => {
     try {
-      await Keychain.resetGenericPassword({
+      const resetRes = await Keychain.resetGenericPassword({
         service: DEVICE_TOKEN_SERVICE_KEY,
       });
+      if (resetRes === false) {
+        return false;
+      }
+      cachedDeviceToken = null;
       return true;
     } catch (err) {
       console.warn('[AUTH STORAGE] Could not reset device token in Keystore');

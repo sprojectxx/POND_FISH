@@ -23,7 +23,13 @@ export default function EmptyStateView({
       <Text style={styles.title}>{title}</Text>
       <Text style={styles.message}>{message}</Text>
       {Boolean(actionLabel && onAction) && (
-        <TouchableOpacity style={styles.actionButton} onPress={onAction} activeOpacity={0.8}>
+        <TouchableOpacity
+          style={styles.actionButton}
+          onPress={onAction}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel={actionLabel}
+        >
           <Text style={styles.actionButtonText}>{actionLabel}</Text>
         </TouchableOpacity>
       )}
@@ -68,13 +74,16 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     backgroundColor: colors.primary,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
+    minHeight: 44,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
     borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   actionButtonText: {
     color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
   },
 });

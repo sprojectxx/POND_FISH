@@ -11,19 +11,19 @@ import {
   Text,
   TouchableOpacity,
   FlatList,
-  Image,
   StyleSheet,
   StatusBar,
   RefreshControl,
   ActivityIndicator,
   Alert,
+  Platform,
 } from 'react-native';
-import { colors } from '../theme/colors';
 import { api } from '../services/api';
+import OptimizedFishImage from '../components/OptimizedFishImage';
 import EmptyStateView from '../components/EmptyStateView';
 import ErrorStateView from '../components/ErrorStateView';
 
-export default function CartScreen({ onNavigate, onCartUpdated }) {
+export default function CartScreen({ routeParams = {}, onNavigate, onCartUpdated }) {
   const [cart, setCart] = useState({
     items: [],
     summary: { totalItems: 0, totalQuantity: 0, totalAmount: 0, isAllBookable: true },
@@ -35,28 +35,38 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
 
   const isMountedRef = useRef(true);
   const requestSeqRef = useRef(0);
+  const abortControllerRef = useRef(null);
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
     };
   }, []);
 
   // Authoritative server-side cart retrieval
   const fetchCart = useCallback(async () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    abortControllerRef.current = controller;
+
     const currentSeq = ++requestSeqRef.current;
     try {
       if (isMountedRef.current && currentSeq === requestSeqRef.current) {
         setError(null);
       }
-      const res = await api.getCart();
+      const res = await api.getCart({ signal: controller?.signal });
 
       if (!isMountedRef.current || currentSeq !== requestSeqRef.current) {
         return;
       }
 
-      const cartData = res.data || {
+      const cartData = res?.data || {
         items: [],
         summary: { totalItems: 0, totalQuantity: 0, totalAmount: 0, isAllBookable: true },
       };
@@ -68,6 +78,7 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
       if (!isMountedRef.current || currentSeq !== requestSeqRef.current) {
         return;
       }
+      if (err?.code === 'API_ABORTED') return;
       console.error('[CART FETCH ERROR]', err.message);
       setError(err.message || 'Unable to load your cart.');
     } finally {
@@ -87,11 +98,11 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
     fetchCart();
   }, [fetchCart]);
 
-  // Stepper mutation with range bounds and state rollback on failure
+  // Stepper mutation with range bounds, mount guard, and rollback on failure
   async function handleUpdateQty(item, delta) {
-    if (updatingItemId) return; // Prevent concurrent mutations
+    if (updatingItemId) return;
 
-    const currentQty = item.quantity;
+    const currentQty = Number(item.quantity || 0);
     const nextQty = parseFloat((currentQty + delta).toFixed(1));
 
     if (nextQty > 100) {
@@ -99,7 +110,6 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
       return;
     }
 
-    // If decreasing to 0 or below, confirm removal
     if (nextQty <= 0) {
       Alert.alert(
         'Remove Item',
@@ -121,31 +131,8 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
 
     try {
       const res = await api.updateCartQuantity({ fishId: item.fishId, quantity: nextQty });
-      const cartData = res.data || { items: [], summary: {} };
-      setCart(cartData);
-      if (onCartUpdated) {
-        onCartUpdated(cartData);
-      }
-    } catch (err) {
-      console.error('[UPDATE CART ERROR]', err.message);
-      // Restore confirmed state
-      setCart(previousCart);
-      Alert.alert('Update Failed', err.message || 'Could not update item quantity.');
-    } finally {
-      setUpdatingItemId(null);
-    }
-  }
-
-  // Authoritative item removal with state rollback on failure
-  async function handleRemoveItem(fishId) {
-    if (updatingItemId) return;
-
-    const previousCart = cart;
-    setUpdatingItemId(fishId);
-
-    try {
-      const res = await api.removeFromCart(fishId);
-      const cartData = res.data || {
+      if (!isMountedRef.current) return;
+      const cartData = res?.data || {
         items: [],
         summary: { totalItems: 0, totalQuantity: 0, totalAmount: 0, isAllBookable: true },
       };
@@ -154,15 +141,47 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
         onCartUpdated(cartData);
       }
     } catch (err) {
+      if (!isMountedRef.current) return;
+      console.error('[UPDATE CART ERROR]', err.message);
+      setCart(previousCart);
+      Alert.alert('Update Failed', err.message || 'Could not update item quantity.');
+    } finally {
+      if (isMountedRef.current) {
+        setUpdatingItemId(null);
+      }
+    }
+  }
+
+  // Authoritative item removal with mount guard and state rollback
+  async function handleRemoveItem(fishId) {
+    if (updatingItemId) return;
+
+    const previousCart = cart;
+    setUpdatingItemId(fishId);
+
+    try {
+      const res = await api.removeFromCart(fishId);
+      if (!isMountedRef.current) return;
+      const cartData = res?.data || {
+        items: [],
+        summary: { totalItems: 0, totalQuantity: 0, totalAmount: 0, isAllBookable: true },
+      };
+      setCart(cartData);
+      if (onCartUpdated) {
+        onCartUpdated(cartData);
+      }
+    } catch (err) {
+      if (!isMountedRef.current) return;
       console.error('[REMOVE CART ERROR]', err.message);
       setCart(previousCart);
       Alert.alert('Removal Failed', err.message || 'Could not remove item from cart.');
     } finally {
-      setUpdatingItemId(null);
+      if (isMountedRef.current) {
+        setUpdatingItemId(null);
+      }
     }
   }
 
-  // Clear all items with confirmation
   function handleClearCart() {
     if (updatingItemId || loading) return;
 
@@ -175,10 +194,12 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
           text: 'Clear All',
           style: 'destructive',
           onPress: async () => {
+            if (!isMountedRef.current) return;
             setLoading(true);
             try {
               const res = await api.clearCart();
-              const cartData = res.data || {
+              if (!isMountedRef.current) return;
+              const cartData = res?.data || {
                 items: [],
                 summary: { totalItems: 0, totalQuantity: 0, totalAmount: 0, isAllBookable: true },
               };
@@ -187,10 +208,13 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
                 onCartUpdated(cartData);
               }
             } catch (err) {
+              if (!isMountedRef.current) return;
               console.error('[CLEAR CART ERROR]', err.message);
               Alert.alert('Clear Cart Failed', err.message || 'Could not clear cart.');
             } finally {
-              setLoading(false);
+              if (isMountedRef.current) {
+                setLoading(false);
+              }
             }
           },
         },
@@ -198,45 +222,58 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
     );
   }
 
-  // Check whether all items are eligible for online booking
-  const hasIneligibleItems = cart.items.some(
+  const cartItems = Array.isArray(cart?.items) ? cart.items : [];
+  const hasIneligibleItems = cartItems.some(
     (item) => !item.physicalAvailable || !item.onlineBookable
   );
-  const isCheckoutEligible = cart.items.length > 0 && !hasIneligibleItems && (cart.summary?.isAllBookable !== false);
+  const isCheckoutEligible =
+    cartItems.length > 0 && !hasIneligibleItems && cart.summary?.isAllBookable !== false;
+
+  const goBack = () => {
+    const target =
+      routeParams?.returnTo && routeParams.returnTo !== 'CART' ? routeParams.returnTo : 'HOME';
+    if (onNavigate) onNavigate(target);
+  };
 
   function renderCartItem({ item }) {
     const isBusy = updatingItemId === item.fishId;
     const isMutatingAny = Boolean(updatingItemId);
     const hasWarning = Boolean(item.availabilityWarning || item.bookingWarning);
+    const effectivePrice = Number(item.effectivePrice ?? item.unitPrice ?? 0);
+    const basePrice = Number(item.unitPrice ?? effectivePrice);
+    const subtotal = Number(item.subtotal ?? effectivePrice * Number(item.quantity || 0));
 
     return (
       <View style={styles.itemCard}>
-        {/* Item Content Row */}
         <View style={styles.itemTopRow}>
-          {/* Thumbnail */}
-          <View style={styles.itemThumb}>
-            {item.imageUrl ? (
-              <Image source={{ uri: item.imageUrl }} style={styles.thumbImage} resizeMode="cover" />
-            ) : (
-              <Text style={{ fontSize: 24 }}>🐟</Text>
-            )}
-          </View>
+          <TouchableOpacity
+            style={styles.itemThumb}
+            onPress={() =>
+              onNavigate &&
+              onNavigate('FISH_DETAILS', { fishId: item.fishId, returnTo: 'CART' })
+            }
+            activeOpacity={0.85}
+          >
+            <OptimizedFishImage
+              uri={item.imageUrl}
+              style={styles.thumbImage}
+              resizeMode="cover"
+            />
+          </TouchableOpacity>
 
-          {/* Details */}
           <View style={styles.itemInfo}>
             <Text style={styles.itemCategory}>{item.categoryName || 'Daily Catch'}</Text>
             <Text style={styles.itemName} numberOfLines={1}>
               {item.name}
             </Text>
             <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6, marginTop: 2 }}>
-              <Text style={styles.itemPrice}>₹{item.effectivePrice}/kg</Text>
-              {item.hasDiscount && (
-                <Text style={styles.itemCrossedPrice}>₹{item.unitPrice}</Text>
+              <Text style={styles.itemPrice}>₹{effectivePrice.toFixed(0)}/kg</Text>
+              {Boolean(item.hasDiscount && basePrice > effectivePrice) && (
+                <Text style={styles.itemCrossedPrice}>₹{basePrice.toFixed(0)}</Text>
               )}
             </View>
           </View>
 
-          {/* Remove Button with confirmation prompt */}
           <TouchableOpacity
             style={styles.removeButton}
             onPress={() => {
@@ -254,29 +291,31 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
               );
             }}
             disabled={isMutatingAny}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel={`Remove ${item.name}`}
             activeOpacity={0.7}
           >
             <Text style={styles.removeButtonText}>✕</Text>
           </TouchableOpacity>
         </View>
 
-        {/* Warning Banner if item status changed on backend */}
         {hasWarning && (
           <View style={styles.warningBanner}>
             <Text style={styles.warningBannerText}>
-              ⚠️ {item.availabilityWarning || item.bookingWarning}
+              {item.availabilityWarning || item.bookingWarning}
             </Text>
           </View>
         )}
 
-        {/* Footer: Stepper & Subtotal */}
         <View style={styles.itemFooter}>
-          {/* Stepper */}
           <View style={styles.stepperBox}>
             <TouchableOpacity
               style={styles.stepBtn}
               onPress={() => handleUpdateQty(item, -0.5)}
               disabled={isMutatingAny}
+              accessibilityRole="button"
+              accessibilityLabel={`Decrease ${item.name} quantity`}
               activeOpacity={0.7}
             >
               <Text style={styles.stepBtnText}>−</Text>
@@ -284,7 +323,7 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
 
             <View style={styles.stepValueBox}>
               {isBusy ? (
-                <ActivityIndicator size="small" color={colors.accent} />
+                <ActivityIndicator size="small" color="#1E56A0" />
               ) : (
                 <Text style={styles.stepValueText}>{item.quantity} kg</Text>
               )}
@@ -294,16 +333,17 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
               style={styles.stepBtn}
               onPress={() => handleUpdateQty(item, 0.5)}
               disabled={isMutatingAny}
+              accessibilityRole="button"
+              accessibilityLabel={`Increase ${item.name} quantity`}
               activeOpacity={0.7}
             >
               <Text style={styles.stepBtnText}>+</Text>
             </TouchableOpacity>
           </View>
 
-          {/* Subtotal */}
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={styles.subtotalLabel}>Item Subtotal</Text>
-            <Text style={styles.subtotalValue}>₹{item.subtotal}</Text>
+            <Text style={styles.subtotalValue}>₹{subtotal.toFixed(2)}</Text>
           </View>
         </View>
       </View>
@@ -324,36 +364,34 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
 
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Total Net Weight</Text>
-          <Text style={styles.summaryValue}>{totalQuantity} kg</Text>
+          <Text style={styles.summaryValue}>{Number(totalQuantity).toFixed(2)} kg</Text>
         </View>
 
         <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabel}>Cold-Chain Packaging</Text>
-          <Text style={[styles.summaryValue, { color: colors.freshGreen }]}>Free</Text>
+          <Text style={styles.summaryLabel}>Cold-Chain Counter Packing</Text>
+          <Text style={[styles.summaryValue, { color: '#047857' }]}>Free</Text>
         </View>
 
         <View style={[styles.summaryRow, styles.totalRow]}>
           <Text style={styles.totalLabel}>Estimated Total</Text>
-          <Text style={styles.totalValue}>₹{totalAmount}</Text>
+          <Text style={styles.totalValue}>₹{Number(totalAmount).toFixed(2)}</Text>
         </View>
 
         <View style={styles.authoritativeNote}>
           <Text style={styles.authoritativeNoteText}>
-            🔒 Authoritative pricing verified by PondFish backend. Weighed precisely at counter pickup.
+            Authoritative pricing is calculated on checkout with any active subscription quota and wallet benefits.
           </Text>
         </View>
 
-        {/* Ineligible Items Alert Banner */}
         {hasIneligibleItems && (
           <View style={styles.ineligibleBanner}>
-            <Text style={styles.ineligibleBannerTitle}>⚠️ Ineligible Items for Online Reservation</Text>
+            <Text style={styles.ineligibleBannerTitle}>Ineligible Items for Online Reservation</Text>
             <Text style={styles.ineligibleBannerText}>
-              One or more items in your cart are currently out of stock or available for in-store counter pickup only. Please remove ineligible items to proceed to checkout.
+              One or more items in your cart are currently out of stock or available for in-store counter pickup only. Please remove them to continue.
             </Text>
           </View>
         )}
 
-        {/* Proceed to Checkout with Eligibility Guard */}
         <TouchableOpacity
           style={[
             styles.checkoutButton,
@@ -367,10 +405,11 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
               );
               return;
             }
-            onNavigate('CHECKOUT');
+            onNavigate && onNavigate('CHECKOUT', { returnTo: 'CART' });
           }}
           disabled={Boolean(updatingItemId)}
-          activeOpacity={0.8}
+          accessibilityRole="button"
+          activeOpacity={0.85}
         >
           <Text style={styles.checkoutButtonText}>
             {isCheckoutEligible
@@ -381,7 +420,8 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
 
         <TouchableOpacity
           style={styles.continueButton}
-          onPress={() => onNavigate('HOME')}
+          onPress={() => onNavigate && onNavigate('HOME')}
+          accessibilityRole="button"
           activeOpacity={0.7}
         >
           <Text style={styles.continueButtonText}>← Add More Fresh Catch</Text>
@@ -392,14 +432,15 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.bgMain} />
+      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
 
-      {/* Top App Bar */}
       <View style={styles.appBar}>
         <View style={styles.appBarLeft}>
           <TouchableOpacity
             style={styles.backButton}
-            onPress={() => onNavigate('HOME')}
+            onPress={goBack}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
             activeOpacity={0.7}
           >
             <Text style={styles.backButtonText}>←</Text>
@@ -407,42 +448,42 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
           <View>
             <Text style={styles.appBarTitle}>Your Cart</Text>
             <Text style={styles.appBarSubtitle}>
-              {cart.items.length} {cart.items.length === 1 ? 'item' : 'items'} reserved
+              {cartItems.length} {cartItems.length === 1 ? 'item' : 'items'} in basket
             </Text>
           </View>
         </View>
 
-        {cart.items.length > 0 && (
+        {cartItems.length > 0 && (
           <TouchableOpacity
             style={styles.clearBtn}
             onPress={handleClearCart}
             disabled={Boolean(updatingItemId)}
+            accessibilityRole="button"
           >
             <Text style={styles.clearBtnText}>Clear All</Text>
           </TouchableOpacity>
         )}
       </View>
 
-      {/* Content */}
       {loading ? (
         <View style={[styles.container, styles.center]}>
-          <ActivityIndicator size="large" color={colors.accent} />
-          <Text style={styles.loadingText}>Validating cart with backend...</Text>
+          <ActivityIndicator size="large" color="#1E56A0" />
+          <Text style={styles.loadingText}>Validating cart with server...</Text>
         </View>
       ) : error ? (
         <ErrorStateView title="Unable to load cart" message={error} onRetry={fetchCart} />
-      ) : cart.items.length === 0 ? (
+      ) : cartItems.length === 0 ? (
         <EmptyStateView
           emoji="🛒"
           title="Your cart is empty"
-          message="Explore today’s lake harvest and reserve premium fish for store pickup."
+          message="Explore today’s fresh harvest and reserve fish for store pickup."
           actionLabel="Browse Today’s Catch"
-          onAction={() => onNavigate('HOME')}
+          onAction={() => onNavigate && onNavigate('HOME')}
         />
       ) : (
         <FlatList
-          data={cart.items}
-          keyExtractor={(item) => item.fishId}
+          data={cartItems}
+          keyExtractor={(item) => String(item.fishId || item.id)}
           renderItem={renderCartItem}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
@@ -451,8 +492,8 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={handleRefresh}
-              tintColor={colors.accent}
-              colors={[colors.primary]}
+              tintColor="#1E56A0"
+              colors={['#1E56A0']}
             />
           }
         />
@@ -464,7 +505,7 @@ export default function CartScreen({ onNavigate, onCartUpdated }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.bgMain,
+    backgroundColor: '#F8FAFC',
   },
   center: {
     alignItems: 'center',
@@ -473,17 +514,20 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     marginTop: 12,
-    color: colors.textSecondary,
+    color: '#475569',
     fontSize: 13,
+    fontWeight: '600',
   },
   appBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingTop: Platform.OS === 'android' ? 12 : 8,
+    paddingBottom: 12,
+    backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    borderBottomColor: '#E2E8F0',
   },
   appBarLeft: {
     flexDirection: 'row',
@@ -491,52 +535,53 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   backButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: colors.bgSurface,
-    borderWidth: 1,
-    borderColor: colors.border,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
   },
   backButtonText: {
     fontSize: 20,
-    color: colors.textPrimary,
+    color: '#0F2C59',
     fontWeight: '700',
   },
   appBarTitle: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '800',
-    color: colors.textPrimary,
+    color: '#0F2C59',
   },
   appBarSubtitle: {
-    fontSize: 11,
-    color: colors.textMuted,
+    fontSize: 12,
+    color: '#475569',
+    marginTop: 1,
   },
   clearBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 8,
-    backgroundColor: 'rgba(220, 38, 38, 0.12)',
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
   },
   clearBtnText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
-    color: colors.freshRed,
+    color: '#DC2626',
   },
   listContent: {
     padding: 16,
     paddingBottom: 40,
-    gap: 14,
   },
   itemCard: {
-    backgroundColor: colors.bgCard,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: '#E2E8F0',
     borderRadius: 14,
     padding: 14,
     marginBottom: 12,
+    elevation: 1,
   },
   itemTopRow: {
     flexDirection: 'row',
@@ -544,10 +589,10 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   itemThumb: {
-    width: 54,
-    height: 54,
+    width: 58,
+    height: 58,
     borderRadius: 10,
-    backgroundColor: colors.bgSurface,
+    backgroundColor: '#F1F5F9',
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
@@ -562,75 +607,77 @@ const styles = StyleSheet.create({
   itemCategory: {
     fontSize: 10,
     fontWeight: '700',
-    color: colors.accent,
+    color: '#1E56A0',
     textTransform: 'uppercase',
   },
   itemName: {
     fontSize: 15,
     fontWeight: '800',
-    color: colors.textPrimary,
+    color: '#0F2C59',
   },
   itemPrice: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '700',
-    color: colors.textSecondary,
+    color: '#334155',
   },
   itemCrossedPrice: {
-    fontSize: 11,
-    color: colors.textMuted,
+    fontSize: 11.5,
+    color: '#94A3B8',
     textDecorationLine: 'line-through',
   },
   removeButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.bgSurface,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
   },
   removeButtonText: {
     fontSize: 14,
-    color: colors.textMuted,
+    color: '#475569',
     fontWeight: '700',
   },
   warningBanner: {
-    backgroundColor: 'rgba(217, 119, 6, 0.12)',
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
     padding: 8,
     borderRadius: 8,
     marginTop: 10,
   },
   warningBannerText: {
-    fontSize: 11,
-    color: colors.warning,
+    fontSize: 11.5,
+    color: '#92400E',
     fontWeight: '600',
   },
   itemFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 14,
+    marginTop: 12,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(51, 65, 85, 0.4)',
+    borderTopColor: '#F1F5F9',
   },
   stepperBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.bgSurface,
+    backgroundColor: '#F8FAFC',
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: '#CBD5E1',
     overflow: 'hidden',
   },
   stepBtn: {
-    width: 36,
-    height: 34,
+    width: 40,
+    height: 38,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepBtnText: {
     fontSize: 18,
-    color: colors.textPrimary,
+    color: '#0F2C59',
     fontWeight: '700',
   },
   stepValueBox: {
@@ -642,30 +689,31 @@ const styles = StyleSheet.create({
   stepValueText: {
     fontSize: 13,
     fontWeight: '800',
-    color: colors.textPrimary,
+    color: '#0F2C59',
   },
   subtotalLabel: {
     fontSize: 10,
-    color: colors.textMuted,
+    color: '#64748B',
     marginBottom: 2,
   },
   subtotalValue: {
     fontSize: 16,
     fontWeight: '900',
-    color: colors.accent,
+    color: '#1E56A0',
   },
   summaryCard: {
-    backgroundColor: colors.bgCard,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: '#E2E8F0',
     borderRadius: 16,
     padding: 16,
-    marginTop: 12,
+    marginTop: 8,
+    elevation: 1,
   },
   summaryTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: colors.textPrimary,
+    color: '#0F2C59',
     marginBottom: 14,
   },
   summaryRow: {
@@ -676,62 +724,62 @@ const styles = StyleSheet.create({
   },
   summaryLabel: {
     fontSize: 13,
-    color: colors.textSecondary,
+    color: '#475569',
   },
   summaryValue: {
     fontSize: 13,
     fontWeight: '700',
-    color: colors.textPrimary,
+    color: '#0F2C59',
   },
   totalRow: {
     marginTop: 6,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: colors.border,
+    borderTopColor: '#E2E8F0',
     marginBottom: 14,
   },
   totalLabel: {
     fontSize: 15,
     fontWeight: '800',
-    color: colors.textPrimary,
+    color: '#0F2C59',
   },
   totalValue: {
     fontSize: 22,
     fontWeight: '900',
-    color: colors.freshGreen,
+    color: '#047857',
   },
   authoritativeNote: {
-    backgroundColor: colors.bgSurface,
+    backgroundColor: '#F1F5F9',
     padding: 10,
     borderRadius: 8,
-    marginBottom: 16,
+    marginBottom: 14,
   },
   authoritativeNoteText: {
-    fontSize: 11,
-    color: colors.textMuted,
-    lineHeight: 15,
+    fontSize: 11.5,
+    color: '#475569',
+    lineHeight: 16,
   },
   ineligibleBanner: {
-    backgroundColor: 'rgba(220, 38, 38, 0.12)',
+    backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    borderColor: 'rgba(220, 38, 38, 0.3)',
+    borderColor: '#FECACA',
     borderRadius: 10,
     padding: 12,
     marginBottom: 14,
   },
   ineligibleBannerTitle: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '800',
-    color: colors.freshRed,
+    color: '#DC2626',
     marginBottom: 4,
   },
   ineligibleBannerText: {
-    fontSize: 11,
-    color: '#F87171',
-    lineHeight: 15,
+    fontSize: 11.5,
+    color: '#991B1B',
+    lineHeight: 16,
   },
   checkoutButton: {
-    backgroundColor: colors.freshGreen,
+    backgroundColor: '#047857',
     paddingVertical: 14,
     borderRadius: 12,
     alignItems: 'center',
@@ -739,7 +787,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   checkoutButtonDisabled: {
-    backgroundColor: '#475569',
+    backgroundColor: '#94A3B8',
   },
   checkoutButtonText: {
     color: '#FFFFFF',
@@ -747,13 +795,13 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   continueButton: {
-    paddingVertical: 10,
+    paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   continueButtonText: {
-    color: colors.accent,
-    fontSize: 13,
+    color: '#1E56A0',
+    fontSize: 13.5,
     fontWeight: '700',
   },
 });

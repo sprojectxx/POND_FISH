@@ -16,20 +16,26 @@ import {
 } from 'react-native';
 import { colors } from '../theme/colors';
 
+function toNum(val, fallback = 0) {
+  if (val === null || val === undefined || val === '') return fallback;
+  const parsed = Number(val);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
 export default function TransactionResultScreen({ routeParams = {}, onNavigate }) {
   const transaction = routeParams?.transaction || {};
 
   const items = Array.isArray(transaction.items) ? transaction.items : [];
-  const totalBill = transaction.total_bill_amount || transaction.totalBillAmount || 0;
-  const subCreditUsed = transaction.sub_credit_used || transaction.subCreditUsed || 0;
-  const finalPaid = transaction.final_paid_amount || transaction.finalPaidAmount || 0;
+  const totalBill = toNum(transaction.total_bill_amount ?? transaction.totalBillAmount, 0);
+  const subCreditUsed = toNum(transaction.sub_credit_used ?? transaction.subCreditUsed, 0);
+  const finalPaid = toNum(transaction.final_paid_amount ?? transaction.finalPaidAmount, 0);
   const paymentMethod = transaction.payment_method || transaction.paymentMethod || 'RAZORPAY';
   const billNumber = transaction.bill_number || transaction.billNumber || 'COUNTER-RECEIPT';
   const txnNumber = transaction.transaction_number || transaction.transactionNumber || 'PF-TXN-COMPLETED';
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.bgMain} />
+      <StatusBar barStyle="dark-content" backgroundColor={colors.bgMain} />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Success Icon & Header */}
@@ -71,16 +77,23 @@ export default function TransactionResultScreen({ routeParams = {}, onNavigate }
 
           {/* Purchased Cuts */}
           <Text style={[styles.detailLabel, { marginBottom: 8 }]}>Items Purchased</Text>
-          {items.map((it, idx) => (
-            <View key={it.id || idx} style={styles.itemRow}>
-              <Text style={styles.itemName}>
-                {it.fish_name || it.fishName || 'Fresh Fish'} ({it.quantity_kg || it.quantityKg || 1} kg)
-              </Text>
-              <Text style={styles.itemPrice}>
-                ₹{(it.subtotal || (it.unit_price || it.unitPrice || 0) * (it.quantity_kg || it.quantityKg || 1)).toFixed(2)}
-              </Text>
-            </View>
-          ))}
+          {items.length === 0 ? (
+            <Text style={styles.itemName}>Verified Store Counter Purchase</Text>
+          ) : (
+            items.map((it, idx) => {
+              const qty = toNum(it.quantity_kg ?? it.quantityKg, 1);
+              const unitPrice = toNum(it.unit_price ?? it.unitPrice, 0);
+              const subtotal = toNum(it.subtotal, unitPrice * qty);
+              return (
+                <View key={it.id || idx} style={styles.itemRow}>
+                  <Text style={styles.itemName}>
+                    {it.fish_name || it.fishName || 'Fresh Fish'} ({qty} kg)
+                  </Text>
+                  <Text style={styles.itemPrice}>₹{subtotal.toFixed(2)}</Text>
+                </View>
+              );
+            })
+          )}
 
           <View style={styles.divider} />
 

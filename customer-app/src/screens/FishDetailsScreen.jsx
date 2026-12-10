@@ -1,20 +1,16 @@
 /**
  * Screen: CP-04 – Fish Details
- * Traceability: PondFish Customer Mobile App UI Specification & pondfish.in Website Standard
- * 
- * Features:
- * - Clean white hero image with 0-24H FRESH, Chemical-Free, and RO Washed badges (No emojis)
- * - Bilingual titles (English + Telugu script)
- * - Catch provenance & 2°C–4°C cold chain verification
- * - Interactive Cut Style Selector (Curry Cut, Fry Steaks, Boneless Fillet, Whole Gutted)
- * - Net Weight & Portion selector with zero-waste breakdown
- * - Subscription weekly quota claim box
- * - Counter prep and chef's cooking suggestions
- * - Amazon-style "Similar Catches" horizontal scroll carousel
- * - Sticky bottom action bar with dynamic pricing and stepper
+ * Traceability: PondFish Customer Mobile App UI Specification (CP-04) & pondfish.in Standard
+ *
+ * Authoritative single-fish detail view backed by `/api/v1/customer/fish/{id}`:
+ * - Clean white hero image via OptimizedFishImage & factual FreshnessBadge
+ * - Honest discount, savings, physical availability & online-booking status
+ * - Net Weight & Portion selector computing exact kg quantity for `/api/v1/customer/cart/items`
+ * - Factual counter preparation note (or species cut options when configured by backend)
+ * - Live Similar Catches carousel sourced from catalogue API
  */
 
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -24,40 +20,15 @@ import {
   StatusBar,
   ActivityIndicator,
   Alert,
-  Dimensions,
   Platform,
   TextInput,
 } from 'react-native';
-import { Colors } from '../theme/tokens';
 import { api } from '../services/api';
 import OptimizedFishImage from '../components/OptimizedFishImage';
-import { CartIcon, PlusIcon, MinusIcon } from '../components/icons/NavIcons';
-import { DEV_MOCK_FISH } from './HomeScreen';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
-const CUT_STYLES = [
-  {
-    id: 'curry-cut',
-    name: 'Curry Cut',
-    desc: 'Medium pieces with bone, ideal for traditional homestyle curry',
-  },
-  {
-    id: 'fry-cut',
-    name: 'Fry Steaks',
-    desc: 'Thin flat sliced steaks, perfect for tawa fry and spicy roast',
-  },
-  {
-    id: 'boneless',
-    name: 'Boneless Fillet',
-    desc: 'Skinless & boneless meat cubes, ready for Apollo fry or finger cuts',
-  },
-  {
-    id: 'whole-cleaned',
-    name: 'Whole Gutted',
-    desc: 'Descaled, cleaned with gills removed, head and tail intact',
-  },
-];
+import FreshnessBadge from '../components/FreshnessBadge';
+import CartBadgeButton from '../components/CartBadgeButton';
+import ErrorStateView from '../components/ErrorStateView';
+import { PlusIcon, MinusIcon } from '../components/icons/NavIcons';
 
 const WEIGHT_OPTIONS = [
   { id: '1', weight: 1, label: '1 kg', serves: 'Serves 3-4', isPopular: true },
@@ -102,61 +73,171 @@ export default function FishDetailsScreen({
   cartCount = 0,
   onCartUpdated,
 }) {
-  const fishId = routeParams.fishId || routeParams.fish?.id;
+  const fishId = routeParams.fishId || routeParams.fish?.id || null;
   const initialFish = routeParams.fish || null;
 
-  // Primary fish state
-  const [fish, setFish] = useState(() => {
-    if (initialFish) return initialFish;
-    return DEV_MOCK_FISH.find((f) => f.id === fishId) || DEV_MOCK_FISH[0];
-  });
-  const [loading, setLoading] = useState(false);
+  const [fish, setFish] = useState(initialFish);
+  const [similarCatches, setSimilarCatches] = useState([]);
+  const [loading, setLoading] = useState(!initialFish && Boolean(fishId));
+  const [error, setError] = useState(null);
   const [addingToCart, setAddingToCart] = useState(false);
+  const [quickAddingId, setQuickAddingId] = useState(null);
   const [quantity, setQuantity] = useState(1);
-  const [isFavorited, setIsFavorited] = useState(false);
 
-  // Cut selection state: default to 'boneless' for boneless catches (e.g. APPOLLO BONE LESS)
-  const isInitialBoneless = (fish?.name || '').toLowerCase().includes('boneless') || (fish?.name || '').toLowerCase().includes('bone less');
-  const [selectedCut, setSelectedCut] = useState(isInitialBoneless ? 'boneless' : 'curry-cut');
-
-  // Weight pack selection state
+  const [selectedCut, setSelectedCut] = useState(null);
   const [selectedWeightMode, setSelectedWeightMode] = useState('1');
   const [customWeightInput, setCustomWeightInput] = useState('');
 
-  // Quota claimed state
-  const [quotaApplied, setQuotaApplied] = useState(false);
-
   const isMountedRef = useRef(true);
+  const requestSeqRef = useRef(0);
+  const abortControllerRef = useRef(null);
+  const initialFishRef = useRef(initialFish);
+  initialFishRef.current = initialFish;
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
     };
   }, []);
 
-  // Sync when routeParams change
-  useEffect(() => {
-    let targetFish = null;
-    if (routeParams.fish) {
-      targetFish = routeParams.fish;
-      setFish(routeParams.fish);
-    } else if (fishId) {
-      const found = DEV_MOCK_FISH.find((f) => f.id === fishId);
-      if (found) {
-        targetFish = found;
-        setFish(found);
+  const fetchDetails = useCallback(async () => {
+    const seedFish = initialFishRef.current;
+    if (!fishId) {
+      if (!seedFish) {
+        setError('Fish record not specified.');
+        setLoading(false);
+      }
+      return;
+    }
+
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    abortControllerRef.current = controller;
+
+    const currentSeq = ++requestSeqRef.current;
+    if (!seedFish) {
+      setLoading(true);
+    }
+    setError(null);
+
+    const signal = controller?.signal;
+
+    try {
+      const res = await api.getFishDetails(fishId, { signal });
+      if (!isMountedRef.current || currentSeq !== requestSeqRef.current) return;
+
+      if (res?.data) {
+        setFish(res.data);
+        if (Array.isArray(res.data.cutStyles) && res.data.cutStyles.length > 0) {
+          setSelectedCut(res.data.cutStyles[0].id || res.data.cutStyles[0].name);
+        }
+      } else if (!seedFish) {
+        setError('Fish record not found in live catalogue.');
+      }
+    } catch (err) {
+      if (!isMountedRef.current || currentSeq !== requestSeqRef.current) return;
+      if (err.code === 'API_ABORTED') return;
+      if (!seedFish) {
+        setError(err.message || 'Unable to load fish details.');
+      }
+    } finally {
+      if (isMountedRef.current && currentSeq === requestSeqRef.current) {
+        setLoading(false);
       }
     }
-    const isBl = (targetFish?.name || '').toLowerCase().includes('boneless') || (targetFish?.name || '').toLowerCase().includes('bone less');
-    setSelectedCut(isBl ? 'boneless' : 'curry-cut');
+
+    // Fetch live similar catches concurrently (non-fatal)
+    try {
+      const catRes = await api.getFish({}, { signal });
+      if (!isMountedRef.current || currentSeq !== requestSeqRef.current) return;
+      if (Array.isArray(catRes?.data)) {
+        setSimilarCatches(catRes.data.filter((f) => f && f.id !== fishId).slice(0, 8));
+      }
+    } catch (_) {
+      // Non-fatal similar catches failure
+    }
+  }, [fishId]);
+
+  // Reset form selections & re-fetch when target fish changes
+  useEffect(() => {
+    const seedFish = initialFishRef.current;
+    setFish(seedFish);
     setSelectedWeightMode('1');
     setCustomWeightInput('');
     setQuantity(1);
-    setQuotaApplied(false);
-  }, [fishId, routeParams.fish]);
+    setError(null);
+    if (Array.isArray(seedFish?.cutStyles) && seedFish.cutStyles.length > 0) {
+      setSelectedCut(seedFish.cutStyles[0].id || seedFish.cutStyles[0].name);
+    } else {
+      setSelectedCut(null);
+    }
+    fetchDetails();
+  }, [fishId, fetchDetails]);
 
-  // Pricing calculations with accurate kg tracking
+  const goBack = useCallback(() => {
+    const returnTarget =
+      routeParams?.returnTo && routeParams.returnTo !== 'FISH_DETAILS'
+        ? routeParams.returnTo
+        : 'HOME';
+    if (onNavigate) {
+      onNavigate(returnTarget);
+    }
+  }, [onNavigate, routeParams?.returnTo]);
+
+  if (loading && !fish) {
+    return (
+      <View style={styles.container}>
+        <StatusBar barStyle="light-content" backgroundColor="#0A1C33" />
+        <View style={styles.appBar}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={goBack}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
+            <BackArrowIcon size={18} color="#FFFFFF" />
+          </TouchableOpacity>
+          <CartBadgeButton count={cartCount} onPress={() => onNavigate && onNavigate('CART')} />
+        </View>
+        <View style={styles.centerBox}>
+          <ActivityIndicator size="large" color="#1E56A0" />
+          <Text style={styles.loadingText}>Loading fresh catch details...</Text>
+        </View>
+      </View>
+    );
+  }
+
+  if (error || !fish) {
+    return (
+      <View style={styles.container}>
+        <StatusBar barStyle="light-content" backgroundColor="#0A1C33" />
+        <View style={styles.appBar}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={goBack}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
+            <BackArrowIcon size={18} color="#FFFFFF" />
+          </TouchableOpacity>
+          <CartBadgeButton count={cartCount} onPress={() => onNavigate && onNavigate('CART')} />
+        </View>
+        <ErrorStateView
+          title="Unable to load fish details"
+          message={error || 'This catch is currently unavailable.'}
+          onRetry={fetchDetails}
+        />
+      </View>
+    );
+  }
+
+  // Weight & pricing calculations (aligned directly with /api/v1/customer/cart/items `quantity` in kg)
   let activeWeightKg = 1;
   if (selectedWeightMode === 'custom') {
     const parsed = parseFloat(customWeightInput);
@@ -165,81 +246,127 @@ export default function FishDetailsScreen({
     activeWeightKg = 1.5;
   } else if (selectedWeightMode === '2') {
     activeWeightKg = 2;
-  } else {
-    activeWeightKg = 1;
   }
 
-  const hasOffer = Boolean(
-    fish.pricing?.hasDiscount ||
-    (fish.pricing?.discount && fish.pricing.discount.value > 0) ||
-    fish.discountPercent > 0 ||
-    (fish.originalPrice && fish.originalPrice > (fish.unitPrice || fish.pricing?.effectivePrice))
-  );
+  const effectiveBasePrice = Number(fish.pricing?.effectivePrice ?? fish.unitPrice ?? 0);
+  const originalBasePrice = Number(fish.pricing?.basePrice ?? fish.unitPrice ?? effectiveBasePrice);
+  const savingsAmount = Math.max(0, parseFloat((originalBasePrice - effectiveBasePrice).toFixed(2)));
+  const hasOffer = Boolean(fish.pricing?.hasDiscount && savingsAmount > 0);
+  const discountPct =
+    fish.pricing?.discount?.percent ??
+    (originalBasePrice > 0 ? Math.round((savingsAmount / originalBasePrice) * 100) : 0);
+  const offerLabel =
+    discountPct > 0
+      ? `${discountPct}% OFF`
+      : fish.pricing?.discount?.flatAmount
+      ? `₹${Math.round(Number(fish.pricing.discount.flatAmount))} OFF`
+      : 'OFFER';
 
-  const effectiveBasePrice = fish.pricing?.effectivePrice || fish.unitPrice || 500;
-  const originalBasePrice = hasOffer
-    ? (fish.pricing?.basePrice || fish.originalPrice || Math.round(effectiveBasePrice / (1 - (fish.discountPercent || 20) / 100)))
+  const totalWeightKg = parseFloat((activeWeightKg * quantity).toFixed(2));
+  const totalPrice = parseFloat((effectiveBasePrice * totalWeightKg).toFixed(2));
+
+  const isOutOfStock = fish.physicalAvailable === false;
+  const isOnlineBookable = fish.onlineBookable !== false;
+  const isOrderable = !isOutOfStock && isOnlineBookable && activeWeightKg > 0 && totalWeightKg <= 100;
+
+  const statusPillLabel = isOutOfStock
+    ? 'Out of Stock'
+    : !isOnlineBookable
+    ? 'In-Store Counter Only'
     : null;
 
-  const discountPct = hasOffer
-    ? (fish.discountPercent || fish.pricing?.discount?.value || (originalBasePrice ? Math.round(((originalBasePrice - effectiveBasePrice) / originalBasePrice) * 100) : 0))
-    : 0;
-
-  const savingsAmount = hasOffer && originalBasePrice ? Math.max(0, originalBasePrice - effectiveBasePrice) : 0;
-  const unitPackPrice = Math.round(effectiveBasePrice * activeWeightKg);
-  const totalPrice = unitPackPrice * quantity;
-  const isOutOfStock = fish.inStock === false || fish.available === false || fish.stockKg === 0;
-  const isValidWeight = activeWeightKg > 0 && !isOutOfStock;
-
-  const stockText = isOutOfStock
-    ? 'Out of Stock'
-    : (fish.stockLeft || (hasOffer ? 'Only 4 kg left' : null));
-
-  // Other catches for Amazon-style "Similar Catches" carousel
-  const otherCatches = useMemo(() => {
-    return DEV_MOCK_FISH.filter((f) => f.id !== fish.id);
-  }, [fish.id]);
+  const configuredCuts = Array.isArray(fish.cutStyles) && fish.cutStyles.length > 0 ? fish.cutStyles : null;
 
   const handleQuickAddSimilar = async (item) => {
+    if (!item || item.physicalAvailable === false) {
+      Alert.alert('Out of Stock', `${item?.name || 'This fish'} is currently out of stock.`);
+      return;
+    }
+    if (item.onlineBookable === false) {
+      Alert.alert('In-Store Counter Only', `${item.name} is available for physical counter purchase only.`);
+      return;
+    }
+
+    setQuickAddingId(item.id);
     try {
-      if (api.addToCart) {
-        await api.addToCart({
-          fishId: item.id,
-          quantity: 1,
-          weightKg: 1,
-          cutStyle: 'curry-cut',
-        });
+      const res = await api.addToCart({
+        fishId: item.id,
+        quantity: 1,
+      });
+      if (!isMountedRef.current) return;
+      if (onCartUpdated && res?.data) {
+        onCartUpdated(res.data);
       }
-      if (onCartUpdated) onCartUpdated();
       Alert.alert('Added to Cart', `${item.name} (1 kg) added to your basket!`);
     } catch (err) {
-      Alert.alert('Added to Cart', `${item.name} added to your basket!`);
+      if (!isMountedRef.current) return;
+      let msg = err.message || 'Unable to add item to cart.';
+      if (err.code === 'FISH_NOT_ONLINE_BOOKABLE') {
+        msg = 'Online booking is unavailable for this fish. In-store purchase only.';
+      } else if (err.code === 'FISH_UNAVAILABLE') {
+        msg = 'This fish is currently out of stock.';
+      }
+      Alert.alert('Unable to Add', msg);
+    } finally {
+      if (isMountedRef.current) {
+        setQuickAddingId(null);
+      }
     }
   };
 
   const handleAddToCart = async () => {
+    if (isOutOfStock) {
+      Alert.alert('Out of Stock', `${fish.name} is currently out of stock.`);
+      return;
+    }
+    if (!isOnlineBookable) {
+      Alert.alert('In-Store Counter Only', `${fish.name} is available at our physical store counter only.`);
+      return;
+    }
+    if (activeWeightKg <= 0) {
+      Alert.alert('Invalid Weight', 'Please enter a valid weight greater than 0 kg.');
+      return;
+    }
+    if (totalWeightKg > 100) {
+      Alert.alert('Limit Exceeded', 'Maximum 100 kg can be added per item.');
+      return;
+    }
+
     setAddingToCart(true);
     try {
-      if (api.addToCart) {
-        await api.addToCart({
-          fishId: fish.id,
-          quantity: quantity,
-          weightKg: activeWeightKg,
-          cutStyle: selectedCut,
-        });
+      const res = await api.addToCart({
+        fishId: fish.id,
+        quantity: totalWeightKg,
+      });
+      if (!isMountedRef.current) return;
+
+      if (onCartUpdated && res?.data) {
+        onCartUpdated(res.data);
       }
+
       Alert.alert(
         'Added to Cart',
-        `${fish.name} (${activeWeightKg} kg, ${CUT_STYLES.find(c => c.id === selectedCut)?.name}) added to basket!`,
+        `${fish.name} (${totalWeightKg} kg) added to basket!`,
         [
           { text: 'Keep Browsing', style: 'cancel' },
           { text: 'View Cart', onPress: () => onNavigate && onNavigate('CART') },
         ]
       );
     } catch (err) {
-      Alert.alert('Added to Cart', `${fish.name} added to your basket!`);
+      if (!isMountedRef.current) return;
+      let msg = err.message || 'Could not add fish to cart.';
+      if (err.code === 'FISH_NOT_ONLINE_BOOKABLE') {
+        msg = 'Online booking is unavailable for this fish. In-store purchase only.';
+      } else if (err.code === 'FISH_UNAVAILABLE') {
+        msg = 'This fish is currently out of stock.';
+      } else if (err.code === 'QUANTITY_EXCEEDS_LIMIT') {
+        msg = 'Cart quantity cannot exceed 100 kg per item.';
+      }
+      Alert.alert('Unable to Add', msg);
     } finally {
-      if (isMountedRef.current) setAddingToCart(false);
+      if (isMountedRef.current) {
+        setAddingToCart(false);
+      }
     }
   };
 
@@ -251,19 +378,27 @@ export default function FishDetailsScreen({
       <View style={styles.appBar}>
         <TouchableOpacity
           style={styles.backBtn}
-          onPress={() => onNavigate && onNavigate('HOME')}
+          onPress={goBack}
+          accessibilityRole="button"
           accessibilityLabel="Go back"
           activeOpacity={0.75}
         >
           <BackArrowIcon size={18} color="#FFFFFF" />
         </TouchableOpacity>
+        <Text style={styles.appBarTitle} numberOfLines={1}>
+          {fish.name}
+        </Text>
+        <CartBadgeButton count={cartCount} onPress={() => onNavigate && onNavigate('CART')} />
       </View>
 
       {/* SCROLLABLE DETAILS CONTENT */}
-      <ScrollView style={styles.scrollBody} contentContainerStyle={styles.scrollContentContainer} showsVerticalScrollIndicator={false}>
-        {/* 1. UNIFIED ELEVATED PRODUCT HERO CARD */}
+      <ScrollView
+        style={styles.scrollBody}
+        contentContainerStyle={styles.scrollContentContainer}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* 1. PRODUCT HERO CARD */}
         <View style={styles.heroCard}>
-          {/* Top Image Stage */}
           <View style={styles.heroImageStage}>
             <OptimizedFishImage
               uri={fish.imageUrl}
@@ -271,41 +406,42 @@ export default function FishDetailsScreen({
               resizeMode="contain"
             />
 
-            {/* Bold Red Corner Ribbon: ONLY for catches that have an active offer */}
-            {hasOffer && discountPct > 0 && (
+            {hasOffer && (
               <View style={styles.cornerRibbon}>
-                <Text style={styles.cornerRibbonText}>
-                  {discountPct}% OFF
-                </Text>
+                <Text style={styles.cornerRibbonText}>{offerLabel}</Text>
               </View>
             )}
 
-            {/* Stock Pill: Shows for items with active offer or out of stock */}
-            {Boolean(stockText) && (
+            {Boolean(statusPillLabel) && (
               <View style={[styles.stockPill, isOutOfStock && styles.stockPillOut]}>
                 <Text style={[styles.stockPillText, isOutOfStock && styles.stockPillTextOut]}>
-                  {stockText}
+                  {statusPillLabel}
                 </Text>
               </View>
             )}
           </View>
 
-          {/* Bottom Info & Price Row */}
           <View style={styles.heroInfoSection}>
+            <View style={styles.badgeMetaRow}>
+              <FreshnessBadge freshness={fish.freshness} />
+              {Boolean(fish.categoryName) && (
+                <Text style={styles.categoryChipText}>{fish.categoryName}</Text>
+              )}
+            </View>
+
             <Text style={styles.fishTitle}>{fish.name}</Text>
-            {Boolean(fish.teluguName) && (
-              <Text style={styles.fishRegionalName}>{fish.teluguName}</Text>
+            {Boolean(fish.teluguName || fish.regionalName) && (
+              <Text style={styles.fishRegionalName}>{fish.teluguName || fish.regionalName}</Text>
             )}
 
             {Boolean(fish.description) && (
               <Text style={styles.fishDesc}>{fish.description}</Text>
             )}
 
-            {/* Price Row: Bold ₹500 /kg; strikethrough & Save pill only when item has an offer */}
             <View style={styles.priceRow}>
               <Text style={styles.mainPriceVal}>₹{effectiveBasePrice}</Text>
               <Text style={styles.mainPriceUnit}>/kg</Text>
-              {hasOffer && originalBasePrice && (
+              {hasOffer && (
                 <Text style={styles.originalPriceVal}>₹{originalBasePrice}</Text>
               )}
               {hasOffer && savingsAmount > 0 && (
@@ -317,40 +453,49 @@ export default function FishDetailsScreen({
           </View>
         </View>
 
-        {/* 2. INTERACTIVE CUT STYLE SELECTOR */}
-        <View style={styles.sectionCard}>
-          <Text style={styles.sectionHeading}>Choose Cut Style</Text>
-          <Text style={styles.sectionSub}>Custom counter dressed free of charge</Text>
-
-          <View style={styles.cutGrid}>
-            {CUT_STYLES.map((cut) => {
-              const isSelected = selectedCut === cut.id;
-              return (
-                <TouchableOpacity
-                  key={cut.id}
-                  style={[styles.cutCard, isSelected && styles.cutCardSelected]}
-                  onPress={() => setSelectedCut(cut.id)}
-                  activeOpacity={0.85}
-                >
-                  <View style={styles.cutHeader}>
-                    <Text style={[styles.cutName, isSelected && styles.cutNameSelected]}>
-                      {cut.name}
-                    </Text>
-                    {isSelected && (
-                      <View style={styles.cutCheckDot} />
+        {/* 2. SPECIES CUTS (ONLY WHEN BACKED) OR FACTUAL COUNTER PREPARATION NOTE */}
+        {configuredCuts ? (
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionHeading}>Choose Cut Style</Text>
+            <Text style={styles.sectionSub}>Available dressing options for this species</Text>
+            <View style={styles.cutGrid}>
+              {configuredCuts.map((cut) => {
+                const cutId = cut.id || cut.name;
+                const isSelected = selectedCut === cutId;
+                return (
+                  <TouchableOpacity
+                    key={cutId}
+                    style={[styles.cutCard, isSelected && styles.cutCardSelected]}
+                    onPress={() => setSelectedCut(cutId)}
+                    activeOpacity={0.85}
+                  >
+                    <View style={styles.cutHeader}>
+                      <Text style={[styles.cutName, isSelected && styles.cutNameSelected]}>
+                        {cut.name}
+                      </Text>
+                      {isSelected && <View style={styles.cutCheckDot} />}
+                    </View>
+                    {Boolean(cut.desc || cut.description) && (
+                      <Text style={styles.cutDesc}>{cut.desc || cut.description}</Text>
                     )}
-                  </View>
-                  <Text style={styles.cutDesc}>{cut.desc}</Text>
-                </TouchableOpacity>
-              );
-            })}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </View>
-        </View>
+        ) : (
+          <View style={styles.prepNoteCard}>
+            <Text style={styles.sectionHeading}>Counter Preparation</Text>
+            <Text style={styles.prepNoteText}>
+              Custom descaling, cleaning, and preferred cut dressing are prepared fresh free of charge at the store counter when you pick up your booking.
+            </Text>
+          </View>
+        )}
 
-        {/* 3. NET WEIGHT & PORTION SELECTOR (1 kg, 1.5 kg, 2 kg, Custom) */}
+        {/* 3. NET WEIGHT & PORTION SELECTOR */}
         <View style={styles.sectionCard}>
-          <Text style={styles.sectionHeading}>Select Weight</Text>
-          <Text style={styles.sectionSub}>Net weight delivered with zero waste</Text>
+          <Text style={styles.sectionHeading}>Select Pack Weight</Text>
+          <Text style={styles.sectionSub}>Total weight added to basket reflects pack weight × count</Text>
 
           <View style={styles.detailWeightGrid}>
             {WEIGHT_OPTIONS.map((opt) => {
@@ -380,7 +525,6 @@ export default function FishDetailsScreen({
             })}
           </View>
 
-          {/* Clean Numeric Input Field when Custom is Selected */}
           {selectedWeightMode === 'custom' && (
             <View style={styles.customWeightBox}>
               <Text style={styles.customWeightLabel}>Custom Weight in kg:</Text>
@@ -401,80 +545,93 @@ export default function FishDetailsScreen({
           )}
         </View>
 
-        {/* 4. SIMILAR FRESH CATCHES CAROUSEL */}
-        <View style={styles.similarSection}>
-          <Text style={styles.similarHeading}>Similar Fresh Catches</Text>
-          <Text style={styles.similarSub}>Customers also explored these morning arrivals</Text>
+        {/* 4. LIVE SIMILAR CATCHES CAROUSEL */}
+        {similarCatches.length > 0 && (
+          <View style={styles.similarSection}>
+            <Text style={styles.similarHeading}>More Fresh Catches</Text>
+            <Text style={styles.similarSub}>Live arrivals from today's counter catalogue</Text>
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.similarList}
-          >
-            {otherCatches.map((item) => (
-              <TouchableOpacity
-                key={item.id}
-                style={styles.similarCard}
-                onPress={() => {
-                  setFish(item);
-                  setQuantity(1);
-                  setQuotaApplied(false);
-                }}
-                activeOpacity={0.85}
-              >
-                <View style={styles.similarImageBox}>
-                  <OptimizedFishImage
-                    uri={item.imageUrl}
-                    style={styles.similarImage}
-                    resizeMode="contain"
-                  />
-                </View>
-                <Text style={styles.similarTitle} numberOfLines={1}>
-                  {item.name}
-                </Text>
-                {Boolean(item.teluguName) && (
-                  <Text style={styles.similarTelugu} numberOfLines={1}>
-                    {item.teluguName}
-                  </Text>
-                )}
-                <View style={styles.similarBottomRow}>
-                  <View style={styles.similarPriceCol}>
-                    <Text style={styles.similarPriceVal}>₹{item.unitPrice}</Text>
-                    <Text style={styles.similarPriceUnit}>/kg</Text>
-                  </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.similarList}
+            >
+              {similarCatches.map((item) => {
+                const simPrice = Number(item.pricing?.effectivePrice ?? item.unitPrice ?? 0);
+                const simAvailable = item.physicalAvailable !== false && item.onlineBookable !== false;
+                const isBusy = quickAddingId === item.id;
+                return (
                   <TouchableOpacity
-                    style={styles.similarAddBtn}
-                    onPress={(e) => {
-                      e.stopPropagation?.();
-                      handleQuickAddSimilar(item);
-                    }}
-                    activeOpacity={0.8}
+                    key={item.id}
+                    style={styles.similarCard}
+                    onPress={() =>
+                      onNavigate &&
+                      onNavigate('FISH_DETAILS', {
+                        fishId: item.id,
+                        fish: item,
+                        returnTo: routeParams?.returnTo || 'HOME',
+                      })
+                    }
+                    activeOpacity={0.85}
                   >
-                    <Text style={styles.similarAddBtnText}>+ ADD</Text>
+                    <View style={styles.similarImageBox}>
+                      <OptimizedFishImage
+                        uri={item.imageUrl}
+                        style={styles.similarImage}
+                        resizeMode="contain"
+                      />
+                    </View>
+                    <Text style={styles.similarTitle} numberOfLines={1}>
+                      {item.name}
+                    </Text>
+                    {Boolean(item.categoryName) && (
+                      <Text style={styles.similarCategory} numberOfLines={1}>
+                        {item.categoryName}
+                      </Text>
+                    )}
+                    <View style={styles.similarBottomRow}>
+                      <View style={styles.similarPriceCol}>
+                        <Text style={styles.similarPriceVal}>₹{simPrice}</Text>
+                        <Text style={styles.similarPriceUnit}>/kg</Text>
+                      </View>
+                      <TouchableOpacity
+                        style={[styles.similarAddBtn, !simAvailable && styles.similarAddBtnDisabled]}
+                        onPress={(e) => {
+                          e.stopPropagation?.();
+                          handleQuickAddSimilar(item);
+                        }}
+                        disabled={!simAvailable || isBusy}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={styles.similarAddBtnText}>
+                          {isBusy ? '...' : item.physicalAvailable === false ? 'Sold Out' : !simAvailable ? 'Store' : '+ ADD'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                   </TouchableOpacity>
-                </View>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
       </ScrollView>
 
-      {/* 6. STICKY BOTTOM ACTION BAR */}
+      {/* 5. STICKY BOTTOM ACTION BAR */}
       <View style={styles.bottomBar}>
-        {/* Total Price Box */}
         <View style={styles.bottomPriceBox}>
-          <Text style={styles.bottomPriceLabel}>Total ({activeWeightKg} kg)</Text>
+          <Text style={styles.bottomPriceLabel}>Total ({totalWeightKg} kg)</Text>
           <View style={styles.bottomPriceLine}>
-            <Text style={styles.bottomPriceVal}>₹{totalPrice}</Text>
+            <Text style={styles.bottomPriceVal}>₹{totalPrice.toFixed(0)}</Text>
           </View>
         </View>
 
-        {/* Quantity Stepper */}
         <View style={styles.stepperContainer}>
           <TouchableOpacity
             style={styles.stepperBtn}
             onPress={() => setQuantity((q) => Math.max(1, q - 1))}
             disabled={quantity <= 1}
+            accessibilityRole="button"
+            accessibilityLabel="Decrease pack count"
           >
             <MinusIcon size={14} color="#0A1C33" />
           </TouchableOpacity>
@@ -484,26 +641,32 @@ export default function FishDetailsScreen({
           <TouchableOpacity
             style={styles.stepperBtn}
             onPress={() => setQuantity((q) => q + 1)}
+            accessibilityRole="button"
+            accessibilityLabel="Increase pack count"
           >
             <PlusIcon size={14} color="#0A1C33" />
           </TouchableOpacity>
         </View>
 
-        {/* Add to Cart Button */}
         <TouchableOpacity
           style={[
             styles.addToCartBtn,
-            (!isValidWeight || fish.onlineBookable === false || fish.physicalAvailable === false) && { backgroundColor: "#94A3B8" }
+            !isOrderable && { backgroundColor: '#94A3B8' },
           ]}
           onPress={handleAddToCart}
-          disabled={addingToCart || !isValidWeight || fish.onlineBookable === false || fish.physicalAvailable === false}
+          disabled={addingToCart || !isOrderable}
           activeOpacity={0.88}
+          accessibilityRole="button"
         >
           {addingToCart ? (
             <ActivityIndicator size="small" color="#FFFFFF" />
           ) : (
             <Text style={styles.addToCartBtnText}>
-              {fish.onlineBookable === false || fish.physicalAvailable === false ? 'Out of Stock' : 'Add to Basket'}
+              {isOutOfStock
+                ? 'Out of Stock'
+                : !isOnlineBookable
+                ? 'In-Store Only'
+                : 'Add to Basket'}
             </Text>
           )}
         </TouchableOpacity>
@@ -517,6 +680,18 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F8FAFC',
   },
+  centerBox: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  loadingText: {
+    marginTop: 12,
+    fontSize: 13.5,
+    color: '#64748B',
+    fontWeight: '600',
+  },
   appBar: {
     backgroundColor: '#0A1C33',
     paddingTop: Platform.OS === 'android' ? 12 : 8,
@@ -524,22 +699,30 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
   },
   backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: 'rgba(255, 255, 255, 0.12)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.18)',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  appBarTitle: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+  },
   scrollBody: {
     flex: 1,
   },
   scrollContentContainer: {
-    paddingBottom: 75,
+    paddingBottom: 92,
   },
   heroCard: {
     backgroundColor: '#FFFFFF',
@@ -549,10 +732,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     margin: 16,
     elevation: 3,
-    shadowColor: '#0F294A',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.06,
-    shadowRadius: 24,
   },
   heroImageStage: {
     position: 'relative',
@@ -589,19 +768,20 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 10,
     right: 12,
-    backgroundColor: '#FEF3C7',
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
   },
   stockPillText: {
-    color: '#B45309',
+    color: '#1E40AF',
     fontSize: 11,
     fontWeight: '700',
   },
   stockPillOut: {
     backgroundColor: '#FEE2E2',
-    borderWidth: 1,
     borderColor: '#FECACA',
   },
   stockPillTextOut: {
@@ -612,6 +792,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 16,
     backgroundColor: '#FFFFFF',
+  },
+  badgeMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  categoryChipText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#475569',
   },
   fishTitle: {
     fontSize: 20,
@@ -678,6 +869,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
+  prepNoteCard: {
+    backgroundColor: '#EFF6FF',
+    marginHorizontal: 16,
+    marginBottom: 12,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  prepNoteText: {
+    fontSize: 12.5,
+    color: '#1E3A8A',
+    lineHeight: 18,
+    marginTop: 4,
+  },
   sectionHeading: {
     fontSize: 15,
     fontWeight: '800',
@@ -733,13 +939,12 @@ const styles = StyleSheet.create({
     color: '#64748B',
     lineHeight: 14,
   },
-  
   detailWeightGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     rowGap: 10,
-    marginBottom: 14,
+    marginBottom: 6,
   },
   detailWeightCard: {
     width: '48%',
@@ -754,11 +959,6 @@ const styles = StyleSheet.create({
   detailWeightCardSelected: {
     backgroundColor: '#F0F9FF',
     borderColor: '#0284C7',
-    shadowColor: '#0284C7',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    elevation: 3,
   },
   popularBadge: {
     position: 'absolute',
@@ -773,10 +973,9 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 9,
     fontWeight: '800',
-    letterSpacing: 0.3,
   },
   customWeightBox: {
-    marginBottom: 14,
+    marginTop: 10,
     backgroundColor: '#F1F5F9',
     borderRadius: 12,
     padding: 12,
@@ -817,23 +1016,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     color: '#0284C7',
-  },
-  packRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  packCard: {
-    width: '48.5%',
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    borderRadius: 10,
-    padding: 12,
-  },
-  packCardSelected: {
-    borderColor: '#0284C7',
-    backgroundColor: '#F0F9FF',
   },
   packLabel: {
     fontSize: 14,
@@ -888,10 +1070,6 @@ const styles = StyleSheet.create({
     padding: 10,
     marginRight: 12,
     elevation: 2,
-    shadowColor: '#0F294A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.04,
-    shadowRadius: 12,
   },
   similarImageBox: {
     width: '100%',
@@ -912,7 +1090,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#0A1C33',
   },
-  similarTelugu: {
+  similarCategory: {
     fontSize: 10.5,
     color: '#64748B',
     marginTop: 1,
@@ -948,6 +1126,10 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 8,
   },
+  similarAddBtnDisabled: {
+    backgroundColor: '#F1F5F9',
+    borderColor: '#E2E8F0',
+  },
   similarAddBtnText: {
     color: '#1B4E8C',
     fontWeight: '800',
@@ -967,10 +1149,6 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#EEF2F6',
     elevation: 8,
-    shadowColor: '#0A1C33',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
   },
   bottomPriceBox: {
     flex: 1,
@@ -989,11 +1167,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#0A1C33',
   },
-  bottomQuotaNote: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#009B70',
-  },
   stepperContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1002,10 +1175,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#CBD5E1',
     marginRight: 12,
-    height: 36,
+    height: 40,
   },
   stepperBtn: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1023,9 +1196,9 @@ const styles = StyleSheet.create({
   addToCartBtn: {
     backgroundColor: '#0A1C33',
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 8,
-    minWidth: 110,
+    paddingVertical: 12,
+    borderRadius: 10,
+    minWidth: 120,
     alignItems: 'center',
     justifyContent: 'center',
   },

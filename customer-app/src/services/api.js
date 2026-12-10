@@ -4,10 +4,31 @@
  * Native fetch client connecting React Native to the Next.js backend.
  */
 
-import { getAuthTokens, saveDeviceToken } from './auth-storage';
+import { getAuthTokens, saveDeviceToken, clearDeviceToken } from './auth-storage';
 
-// Production API URL for PondFish ecosystem. In development (__DEV__), fallback to localhost loopback for ADB reverse.
-const API_BASE_URL = process.env.API_BASE_URL || 'http://127.0.0.1:3000';
+const DEFAULT_PRODUCTION_API_URL = 'https://pondfish.in';
+const DEFAULT_DEV_API_URL = 'http://127.0.0.1:3000';
+
+// Resolve API base URL from build-time env (API_BASE_URL), runtime global override (__PONDFISH_API_BASE_URL__),
+// or production hosted origin (https://pondfish.in) for non-dev builds
+function resolveApiBaseUrl() {
+  const envUrl =
+    typeof process !== 'undefined' && process.env && process.env.API_BASE_URL
+      ? String(process.env.API_BASE_URL).trim()
+      : '';
+  if (envUrl) return envUrl.replace(/\/+$/, '');
+
+  const globalUrl =
+    typeof globalThis !== 'undefined' && globalThis.__PONDFISH_API_BASE_URL__
+      ? String(globalThis.__PONDFISH_API_BASE_URL__).trim()
+      : '';
+  if (globalUrl) return globalUrl.replace(/\/+$/, '');
+
+  const isDev = typeof __DEV__ !== 'undefined' && Boolean(__DEV__);
+  return isDev ? DEFAULT_DEV_API_URL : DEFAULT_PRODUCTION_API_URL;
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 
 // Documented default timeout for standard mobile API requests (15 seconds)
 export const DEFAULT_TIMEOUT_MS = 15000;
@@ -783,8 +804,7 @@ async function executeNetworkRequest({
 
     const isAuthEndpoint = !endpoint.includes('/auth/send-otp') && !endpoint.includes('/auth/verify-otp');
     const shouldNotifyUnauthorized = isAuthEndpoint && !options.skipUnauthorizedHandler;
-    const isDevToken = typeof requestToken === 'string' && (requestToken.startsWith('dev-session-') || requestToken.includes('dev-'));
-    if (response.status === 401 && shouldNotifyUnauthorized && !isDevToken) {
+    if (response.status === 401 && shouldNotifyUnauthorized) {
       clearResponseCache();
       const now = Date.now();
       const isDuplicate = requestToken === lastRejectedToken && (now - lastRejectedTime < 1500);
@@ -1282,6 +1302,10 @@ export const api = {
   MAX_ENTRY_PAYLOAD_BYTES,
   MAX_TOTAL_CACHE_BYTES,
 
+  getBaseUrl() {
+    return API_BASE_URL;
+  },
+
   /**
    * Request OTP dispatch to mobile number
    * POST /api/v1/customer/auth/send-otp
@@ -1554,15 +1578,11 @@ export const api = {
    * @param {string} planId
    */
   async purchaseSubscription(planId, options = {}) {
-    const res = await request('/api/v1/customer/subscription/purchase', {
+    return request('/api/v1/customer/subscription/purchase', {
       ...options,
       method: 'POST',
       body: JSON.stringify({ planId }),
     });
-    if (res && res.success !== false) {
-      invalidateResponseCache('/api/v1/customer/subscription/plans');
-    }
-    return res;
   },
 
   /**
@@ -1571,7 +1591,7 @@ export const api = {
    * @param {object} params
    */
   async verifySubscriptionPayment({ planId, razorpayOrderId, razorpayPaymentId, razorpaySignature }, options = {}) {
-    const res = await request('/api/v1/customer/subscription/verify', {
+    return request('/api/v1/customer/subscription/verify', {
       ...options,
       method: 'POST',
       body: JSON.stringify({
@@ -1581,10 +1601,6 @@ export const api = {
         razorpaySignature,
       }),
     });
-    if (res && res.success !== false) {
-      invalidateResponseCache('/api/v1/customer/subscription/plans');
-    }
-    return res;
   },
 
   /**
@@ -1621,7 +1637,7 @@ export const api = {
    * @param {string} notificationId
    */
   async markNotificationRead(notificationId, options = {}) {
-    return request(`/api/v1/customer/notifications/${notificationId}/read`, {
+    return request(`/api/v1/customer/notifications/${encodeURIComponent(notificationId)}/read`, {
       ...options,
       method: 'PATCH',
     });
@@ -1839,7 +1855,7 @@ export const api = {
    * @param {object} [options={}]
    */
   async getCustomerJourneyById(journeyId, options = {}) {
-    return request(`/api/v1/customer/gps/journeys/${journeyId}`, {
+    return request(`/api/v1/customer/gps/journeys/${encodeURIComponent(journeyId)}`, {
       ...options,
       method: 'GET',
     });

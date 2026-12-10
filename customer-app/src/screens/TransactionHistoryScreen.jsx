@@ -12,8 +12,9 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  ScrollView,
   FlatList,
+  Modal,
+  ScrollView,
   StatusBar,
   RefreshControl,
   ActivityIndicator,
@@ -21,14 +22,17 @@ import {
 import { colors } from '../theme/colors';
 import { api } from '../services/api';
 
-export default function TransactionHistoryScreen({ onNavigate }) {
+export default function TransactionHistoryScreen({ routeParams = {}, onNavigate }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [transactions, setTransactions] = useState([]);
   const [errorMessage, setErrorMessage] = useState(null);
+  const [selectedTx, setSelectedTx] = useState(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
 
   const isMountedRef = useRef(true);
   const requestSeqRef = useRef(0);
+  const detailSeqRef = useRef(0);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -48,8 +52,10 @@ export default function TransactionHistoryScreen({ onNavigate }) {
       if (!isMountedRef.current || currentSeq !== requestSeqRef.current) {
         return;
       }
-      if (res.success && Array.isArray(res.data)) {
+      if (res?.success && Array.isArray(res.data)) {
         setTransactions(res.data);
+      } else if (res && res.success === false) {
+        setErrorMessage(res.error?.message || res.message || 'Unable to load transaction history.');
       }
     } catch (err) {
       if (!isMountedRef.current || currentSeq !== requestSeqRef.current) {
@@ -73,6 +79,28 @@ export default function TransactionHistoryScreen({ onNavigate }) {
     setRefreshing(true);
     fetchTransactions();
   }, [fetchTransactions]);
+
+  const handleOpenReceipt = useCallback(async (tx) => {
+    if (!tx) return;
+    setSelectedTx(tx);
+    if (!tx.id || typeof api.getTransactionDetails !== 'function') return;
+
+    const seq = ++detailSeqRef.current;
+    setLoadingDetail(true);
+    try {
+      const res = await api.getTransactionDetails(tx.id);
+      if (!isMountedRef.current || seq !== detailSeqRef.current) return;
+      if (res?.success && res?.data) {
+        setSelectedTx(res.data);
+      }
+    } catch (_err) {
+      // Keep summary card data visible in modal if detail fetch fails
+    } finally {
+      if (isMountedRef.current && seq === detailSeqRef.current) {
+        setLoadingDetail(false);
+      }
+    }
+  }, []);
 
   const renderTransactionCard = useCallback(({ item: tx }) => {
     const items = Array.isArray(tx.items) ? tx.items : [];
@@ -98,16 +126,28 @@ export default function TransactionHistoryScreen({ onNavigate }) {
         ? 'UPI'
         : tx.paymentMethod || 'Counter';
 
-    const dateStr = tx.createdAt ? new Date(tx.createdAt).toLocaleDateString('en-IN', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    }) : '';
+    let dateStr = '';
+    if (tx.createdAt) {
+      const parsedDate = new Date(tx.createdAt);
+      if (!isNaN(parsedDate.getTime())) {
+        dateStr = parsedDate.toLocaleDateString('en-IN', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+      }
+    }
 
     return (
-      <View style={styles.card}>
+      <TouchableOpacity
+        style={styles.card}
+        onPress={() => handleOpenReceipt(tx)}
+        activeOpacity={0.8}
+        accessibilityRole="button"
+        accessibilityLabel={`View receipt ${tx.transactionNumber || ''}`}
+      >
         {/* Card Top Row */}
         <View style={styles.cardTopRow}>
           <View style={{ flex: 1 }}>
@@ -164,7 +204,7 @@ export default function TransactionHistoryScreen({ onNavigate }) {
                 <Text style={styles.itemName}>
                   • {it.fishName} ({it.quantityKg} kg)
                 </Text>
-                <Text style={styles.itemSubtotal}>₹{it.subtotal?.toFixed(2)}</Text>
+                <Text style={styles.itemSubtotal}>₹{Number(it.subtotal || 0).toFixed(2)}</Text>
               </View>
             ))
           ) : (
@@ -179,40 +219,48 @@ export default function TransactionHistoryScreen({ onNavigate }) {
         {/* Financial Summary */}
         <View style={styles.financeRow}>
           <View>
-            {tx.subCreditUsed > 0 && (
+            {Number(tx.subCreditUsed || 0) > 0 && (
               <Text style={styles.creditText}>
-                Credit Applied: -₹{tx.subCreditUsed.toFixed(2)}
+                Credit Applied: -₹{Number(tx.subCreditUsed || 0).toFixed(2)}
               </Text>
             )}
             <Text style={styles.totalLabel}>
-              Total Bill: ₹{tx.totalBillAmount?.toFixed(2)}
+              Total Bill: ₹{Number(tx.totalBillAmount || 0).toFixed(2)}
             </Text>
-            {tx.razorpayGatewayFee > 0 && (
+            {Number(tx.razorpayGatewayFee || 0) > 0 && (
               <Text style={{ fontSize: 11, color: colors.textMuted }}>
-                Gateway Fee: ₹{tx.razorpayGatewayFee.toFixed(2)}
+                Gateway Fee: ₹{Number(tx.razorpayGatewayFee || 0).toFixed(2)}
               </Text>
             )}
           </View>
 
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={styles.paidLabel}>Paid Amount</Text>
-            <Text style={styles.paidAmount}>₹{tx.finalPaidAmount?.toFixed(2)}</Text>
+            <Text style={styles.paidAmount}>₹{Number(tx.finalPaidAmount || 0).toFixed(2)}</Text>
           </View>
         </View>
-      </View>
+      </TouchableOpacity>
     );
-  }, []);
+  }, [handleOpenReceipt]);
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.bgMain} />
+      <StatusBar barStyle="dark-content" backgroundColor={colors.bgMain} />
 
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.backButton}
-          onPress={() => onNavigate('HOME')}
+          onPress={() => {
+            const target =
+              routeParams?.returnTo && routeParams.returnTo !== 'TRANSACTION_HISTORY'
+                ? routeParams.returnTo
+                : 'HOME';
+            if (onNavigate) onNavigate(target);
+          }}
           activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
         >
           <Text style={styles.backButtonText}>←</Text>
         </TouchableOpacity>
@@ -285,6 +333,80 @@ export default function TransactionHistoryScreen({ onNavigate }) {
           }
         />
       )}
+
+      {/* Transaction Receipt Detail Modal */}
+      <Modal
+        visible={Boolean(selectedTx)}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => setSelectedTx(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Receipt Details</Text>
+              <TouchableOpacity
+                style={styles.modalCloseBtn}
+                onPress={() => setSelectedTx(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Close receipt details"
+              >
+                <Text style={styles.modalCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            {selectedTx && (
+              <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
+                <Text style={styles.modalTxNum}>{selectedTx.transactionNumber}</Text>
+                {Boolean(selectedTx.billNumber) && (
+                  <Text style={styles.modalSubMeta}>Bill: {selectedTx.billNumber}</Text>
+                )}
+                {loadingDetail && (
+                  <ActivityIndicator size="small" color={colors.accent} style={{ marginVertical: 8 }} />
+                )}
+
+                <View style={styles.divider} />
+                {(Array.isArray(selectedTx.items) ? selectedTx.items : []).map((it, idx) => (
+                  <View key={it.id || idx} style={styles.itemRow}>
+                    <Text style={styles.itemName}>
+                      {it.fishName} ({it.quantityKg} kg)
+                    </Text>
+                    <Text style={styles.itemSubtotal}>₹{Number(it.subtotal || 0).toFixed(2)}</Text>
+                  </View>
+                ))}
+
+                <View style={styles.divider} />
+                <View style={styles.itemRow}>
+                  <Text style={styles.totalLabel}>Total Bill</Text>
+                  <Text style={styles.itemSubtotal}>₹{Number(selectedTx.totalBillAmount || 0).toFixed(2)}</Text>
+                </View>
+                {Number(selectedTx.subCreditUsed || 0) > 0 && (
+                  <View style={styles.itemRow}>
+                    <Text style={styles.creditText}>Subscription Credit</Text>
+                    <Text style={styles.creditText}>-₹{Number(selectedTx.subCreditUsed || 0).toFixed(2)}</Text>
+                  </View>
+                )}
+                {Number(selectedTx.razorpayGatewayFee || 0) > 0 && (
+                  <View style={styles.itemRow}>
+                    <Text style={styles.totalLabel}>Gateway Fee</Text>
+                    <Text style={styles.itemSubtotal}>₹{Number(selectedTx.razorpayGatewayFee || 0).toFixed(2)}</Text>
+                  </View>
+                )}
+                {Number(selectedTx.gstOnFee || 0) > 0 && (
+                  <View style={styles.itemRow}>
+                    <Text style={styles.totalLabel}>GST on Fee</Text>
+                    <Text style={styles.itemSubtotal}>₹{Number(selectedTx.gstOnFee || 0).toFixed(2)}</Text>
+                  </View>
+                )}
+                <View style={[styles.itemRow, { marginTop: 6 }]}>
+                  <Text style={styles.headerTitle}>Paid Amount</Text>
+                  <Text style={styles.paidAmount}>₹{Number(selectedTx.finalPaidAmount || 0).toFixed(2)}</Text>
+                </View>
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -305,9 +427,9 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: colors.bgMain,
     alignItems: 'center',
     justifyContent: 'center',
@@ -506,10 +628,13 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   itemName: {
+    flex: 1,
+    paddingRight: 8,
     fontSize: 13,
     color: colors.textPrimary,
   },
   itemSubtotal: {
+    flexShrink: 0,
     fontSize: 13,
     fontWeight: '700',
     color: colors.textPrimary,
@@ -537,5 +662,52 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '900',
     color: colors.freshGreen,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(13, 32, 59, 0.45)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    backgroundColor: colors.bgCard,
+    borderRadius: 16,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: colors.textPrimary,
+  },
+  modalCloseBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.bgSurface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseText: {
+    fontSize: 16,
+    color: colors.textSecondary,
+    fontWeight: '700',
+  },
+  modalTxNum: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: colors.textPrimary,
+  },
+  modalSubMeta: {
+    fontSize: 12,
+    color: colors.textMuted,
+    marginTop: 2,
   },
 });

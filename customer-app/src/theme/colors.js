@@ -16,7 +16,7 @@ export const colors = {
   primary: Colors.brandBlue,
   primaryHover: '#0369A1',
   primaryDark: Colors.brandNavy,
-  accent: '#38BDF8',
+  accent: '#0284C7',
   accentLight: Colors.brandBlueSubtle,
 
   // Stitch & Modern Tokens

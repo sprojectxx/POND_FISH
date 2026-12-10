@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import OptimizedFishImage from './OptimizedFishImage';
+import FreshnessBadge from './FreshnessBadge';
 import { areFishCardPropsEqual } from '../utils/fish-card-comparator';
 import { PlusIcon, MinusIcon } from './icons/NavIcons';
 
@@ -34,11 +35,21 @@ function FishCard({
 
   const qty = cartQuantity || quantityInCart || 0;
   const isPhysicalAvailable = item.physicalAvailable !== false;
-  const effectivePrice = item.pricing ? item.pricing.effectivePrice : item.unitPrice;
-  const hasDiscount = Boolean(item.pricing && item.pricing.hasDiscount);
-  const originalPrice = item.pricing ? item.pricing.basePrice : item.unitPrice;
-  const savings = originalPrice - effectivePrice;
-  const discountPercent = item.pricing?.discount?.value || Math.round((savings / originalPrice) * 100);
+  const isOnlineBookable = item.onlineBookable !== false;
+  const effectivePrice = Number(item.pricing?.effectivePrice ?? item.unitPrice ?? 0);
+  const originalPrice = Number(item.pricing?.basePrice ?? item.unitPrice ?? effectivePrice);
+  const savings = Math.max(0, parseFloat((originalPrice - effectivePrice).toFixed(2)));
+  const hasDiscount = Boolean(item.pricing?.hasDiscount && savings > 0);
+  const discountPercent =
+    item.pricing?.discount?.percent ??
+    item.pricing?.discount?.value ??
+    (originalPrice > 0 ? Math.round((savings / originalPrice) * 100) : 0);
+  const discountLabel =
+    discountPercent > 0
+      ? `${discountPercent}% OFF`
+      : item.pricing?.discount?.flatAmount
+      ? `₹${Math.round(Number(item.pricing.discount.flatAmount))} OFF`
+      : 'OFFER';
 
   const handleCardPress = () => {
     if (onPress) onPress(item);
@@ -83,17 +94,19 @@ function FishCard({
         {/* Flashy Red Offer Badge (Flush Top-Left) */}
         {hasDiscount && (
           <View style={styles.offerBadge}>
-            <Text style={styles.offerBadgeText}>
-              <Text style={styles.offerBadgePercent}>{discountPercent}%</Text> OFF
-            </Text>
+            <Text style={styles.offerBadgeText}>{discountLabel}</Text>
           </View>
         )}
 
-        {(!isPhysicalAvailable || item.onlineBookable === false) && (
+        {!isPhysicalAvailable ? (
           <View style={styles.outOfStockOverlay}>
             <Text style={styles.outOfStockOverlayText}>Out of Stock</Text>
           </View>
-        )}
+        ) : !isOnlineBookable ? (
+          <View style={[styles.outOfStockOverlay, styles.inStoreOnlyOverlay]}>
+            <Text style={styles.outOfStockOverlayText}>In-Store Only</Text>
+          </View>
+        ) : null}
       </TouchableOpacity>
 
       {/* Fish Title & Regional Name (Clean, No Heart Icon) */}
@@ -101,6 +114,8 @@ function FishCard({
         onPress={handleCardPress}
         activeOpacity={0.85}
         style={styles.titleContainer}
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${item.name}`}
       >
         <Text style={styles.gridFishName} numberOfLines={1}>
           {item.name}
@@ -112,10 +127,9 @@ function FishCard({
         )}
       </TouchableOpacity>
 
-      {/* Cold Chain Freshness Pill */}
-      <View style={styles.coldChainPill}>
-        <View style={styles.coldChainDot} />
-        <Text style={styles.coldChainText}>0-24h Cold Chain Fresh</Text>
+      {/* Live Freshness Indicator (from backend state) */}
+      <View style={styles.freshnessSlot}>
+        <FreshnessBadge freshness={item.freshness} />
       </View>
 
       {/* Pricing & Solid Action Button */}
@@ -124,7 +138,7 @@ function FishCard({
           {/* Main Effective Price */}
           <View style={styles.priceLine}>
             <Text style={styles.priceVal}>₹{effectivePrice}</Text>
-            <Text style={styles.priceUnit}> / KG</Text>
+            <Text style={styles.priceUnit}> / kg</Text>
           </View>
 
           {/* Flashy Red Strikethrough & Green Savings Tag */}
@@ -142,12 +156,15 @@ function FishCard({
         </View>
 
         {/* Stepper or Solid Navy Button */}
-        {qty > 0 ? (
+        {qty > 0 && isPhysicalAvailable && isOnlineBookable ? (
           <View style={styles.stepperContainer}>
             <TouchableOpacity
               onPress={handleDecrementPress}
+              disabled={isAdding}
               style={styles.stepperBtn}
-              accessibilityLabel="Decrease quantity"
+              hitSlop={{ top: 8, bottom: 8, left: 6, right: 4 }}
+              accessibilityRole="button"
+              accessibilityLabel={`Decrease ${item.name} quantity`}
             >
               <MinusIcon size={12} color="#0A1C33" />
             </TouchableOpacity>
@@ -156,8 +173,11 @@ function FishCard({
             </View>
             <TouchableOpacity
               onPress={handleIncrementPress}
+              disabled={isAdding}
               style={styles.stepperBtn}
-              accessibilityLabel="Increase quantity"
+              hitSlop={{ top: 8, bottom: 8, left: 4, right: 6 }}
+              accessibilityRole="button"
+              accessibilityLabel={`Increase ${item.name} quantity`}
             >
               <PlusIcon size={12} color="#0A1C33" />
             </TouchableOpacity>
@@ -165,13 +185,20 @@ function FishCard({
         ) : (
           <TouchableOpacity
             onPress={handleAddToCartPress}
-            disabled={!isPhysicalAvailable || item.onlineBookable === false || isAdding}
+            disabled={!isPhysicalAvailable || !isOnlineBookable || isAdding}
             style={[
               styles.gridAddBtn,
-              (!isPhysicalAvailable || item.onlineBookable === false) && styles.gridAddBtnDisabled,
+              (!isPhysicalAvailable || !isOnlineBookable) && styles.gridAddBtnDisabled,
             ]}
+            hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
             accessibilityRole="button"
-            accessibilityLabel={`Add ${item.name} to cart`}
+            accessibilityLabel={
+              !isPhysicalAvailable
+                ? `${item.name} out of stock`
+                : !isOnlineBookable
+                ? `${item.name} in-store counter only`
+                : `Add ${item.name} to cart`
+            }
           >
             {isAdding ? (
               <ActivityIndicator size="small" color="#FFFFFF" />
@@ -179,10 +206,10 @@ function FishCard({
               <Text
                 style={[
                   styles.gridAddBtnText,
-                  (!isPhysicalAvailable || item.onlineBookable === false) && styles.gridAddBtnTextDisabled,
+                  (!isPhysicalAvailable || !isOnlineBookable) && styles.gridAddBtnTextDisabled,
                 ]}
               >
-                {(!isPhysicalAvailable || item.onlineBookable === false) ? 'Out of Stock' : '+ ADD'}
+                {!isPhysicalAvailable ? 'Sold Out' : !isOnlineBookable ? 'In Store' : '+ ADD'}
               </Text>
             )}
           </TouchableOpacity>
@@ -273,6 +300,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  inStoreOnlyOverlay: {
+    backgroundColor: 'rgba(30, 64, 175, 0.65)',
+  },
   outOfStockOverlayText: {
     color: '#FFFFFF',
     fontSize: 11,
@@ -299,27 +329,10 @@ const styles = StyleSheet.create({
     marginTop: 1,
     fontWeight: '500',
   },
-  coldChainPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#E6F8F0',
-    alignSelf: 'flex-start',
-    paddingHorizontal: 6,
-    paddingVertical: 2.5,
-    borderRadius: 4,
+  freshnessSlot: {
+    minHeight: 22,
     marginBottom: 8,
-  },
-  coldChainDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: '#0D824D',
-    marginRight: 4,
-  },
-  coldChainText: {
-    fontSize: 9.5,
-    fontWeight: '700',
-    color: '#0D824D',
+    justifyContent: 'center',
   },
   actionRow: {
     flexDirection: 'row',

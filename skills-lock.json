@@ -1,6 +1,12 @@
 {
   "version": 1,
   "skills": {
+    "graphify": {
+      "source": "Graphify-Labs/graphify",
+      "sourceType": "github",
+      "skillPath": "graphify/SKILL.md",
+      "computedHash": "102411bbac8292cff27d3ceec7641ca50b8c3478b683a2e4278d92edca177164"
+    },
     "supabase": {
       "source": "supabase/agent-skills",
       "sourceType": "github",

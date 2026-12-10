@@ -4,7 +4,7 @@
  * Upgraded to match the modern, ultra-premium maritime UI design system.
  */
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -20,13 +20,20 @@ import {
 import { colors } from '../theme/colors';
 import { api } from '../services/api';
 import { sendFirebasePhoneOtp } from '../services/firebase-auth';
-import { saveAuthTokens } from '../services/auth-storage';
 
 export default function PhoneAuthScreen({ onNavigate }) {
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const isSubmittingRef = useRef(false);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Sanitize Indian mobile number (handles +91, 91, or leading 0 prefix gracefully)
   function sanitizeMobile(input) {
@@ -45,55 +52,40 @@ export default function PhoneAuthScreen({ onNavigate }) {
     return /^[6-9]\d{9}$/.test(number);
   }
 
-  async function handleQuickDevLogin() {
-    const cleaned = sanitizeMobile(phone) || '9876543210';
-    const devToken = `dev-session-${cleaned}-${Date.now()}`;
-    const devCustomer = {
-      id: `dev-cust-${cleaned}`,
-      name: 'PondFish Customer',
-      mobile_number: cleaned,
-      area: 'Indiranagar, Bangalore',
-      address: '12th Main Road, Indiranagar',
-      isProfileComplete: true,
-    };
-    try {
-      await saveAuthTokens(devToken);
-    } catch (e) {
-      console.warn('Dev token save notice', e);
-    }
-    onNavigate('HOME', { token: devToken, customer: devCustomer });
-  }
-
   async function handleSendOtp() {
     if (isSubmittingRef.current || loading) return;
-    setErrorMessage('');
+    if (isMountedRef.current) setErrorMessage('');
 
     const cleaned = sanitizeMobile(phone);
 
     if (!validatePhone(cleaned)) {
-      setErrorMessage('Please enter a valid 10-digit Indian mobile number (e.g. 98765 43210).');
+      if (isMountedRef.current) {
+        setErrorMessage('Please enter a valid 10-digit Indian mobile number (e.g. 98765 43210).');
+      }
       return;
     }
 
     isSubmittingRef.current = true;
-    setLoading(true);
+    if (isMountedRef.current) setLoading(true);
 
     try {
-      try {
-        await api.sendOtp(cleaned);
-      } catch (apiErr) {
-        console.warn('[SEND OTP API NOTICE]', apiErr?.message);
-      }
+      await api.sendOtp(cleaned);
+      if (!isMountedRef.current) return;
 
       await sendFirebasePhoneOtp(cleaned);
+      if (!isMountedRef.current) return;
+
       onNavigate('OTP_VERIFY', { mobileNumber: cleaned });
     } catch (err) {
-      console.warn('[SEND OTP NOTICE]', err?.message || err);
-      // Seamless fallback to OTP screen
-      onNavigate('OTP_VERIFY', { mobileNumber: cleaned });
+      console.warn('[SEND OTP ERROR]', err?.code, err?.message || err);
+      if (isMountedRef.current) {
+        setErrorMessage(err?.message || 'Unable to send verification code. Please check your connection and try again.');
+      }
     } finally {
-      setLoading(false);
       isSubmittingRef.current = false;
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   }
 
@@ -141,7 +133,7 @@ export default function PhoneAuthScreen({ onNavigate }) {
               placeholder="98765 43210"
               placeholderTextColor="#94A3B8"
               keyboardType="phone-pad"
-              maxLength={14}
+              maxLength={16}
               value={phone}
               onChangeText={(text) => {
                 setPhone(text);
@@ -346,21 +338,6 @@ const styles = StyleSheet.create({
   submitButtonText: {
     color: '#FFFFFF',
     fontSize: 14,
-    fontWeight: '800',
-  },
-  demoButton: {
-    backgroundColor: '#F0F9FF',
-    borderWidth: 1.5,
-    borderColor: '#0284C7',
-    borderRadius: 10,
-    height: 48,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  demoButtonText: {
-    color: '#0284C7',
-    fontSize: 13.5,
     fontWeight: '800',
   },
   termsNote: {

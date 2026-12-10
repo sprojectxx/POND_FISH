@@ -1,43 +1,16 @@
-const FISH_CDN_BASE = 'https://pondfish-cdn.sprojectxx.workers.dev/fish-assets';
-
-const FISH_IMAGE_MAP = {
-  'appollo': `${FISH_CDN_BASE}/apollo-boneless.webp`,
-  'apollo': `${FISH_CDN_BASE}/apollo-boneless.webp`,
-  'tiger prawns': `${FISH_CDN_BASE}/tiger-prawns.webp`,
-  'prawns': `${FISH_CDN_BASE}/tiger-prawns.webp`,
-  'boche': `${FISH_CDN_BASE}/bochu.webp`,
-  'katla': `${FISH_CDN_BASE}/bochu.webp`,
-  'tilapia': `${FISH_CDN_BASE}/tilapia-whole-fish.webp`,
-  'bangda': `${FISH_CDN_BASE}/bangda.webp`,
-  'mackerel': `${FISH_CDN_BASE}/bangda.webp`,
-  'vanjaram': `${FISH_CDN_BASE}/vanjaram.webp`,
-  'seer': `${FISH_CDN_BASE}/vanjaram.webp`,
-  'pomfret': `${FISH_CDN_BASE}/white-pomfret.webp`,
-  'tuna': `${FISH_CDN_BASE}/tuna.webp`,
-  'crab': `${FISH_CDN_BASE}/blue-crabs.webp`,
-};
-
-function getFishImage(fishName, imageUrl) {
-  if (imageUrl) return imageUrl;
-  const name = (fishName || '').toLowerCase();
-  for (const [key, url] of Object.entries(FISH_IMAGE_MAP)) {
-    if (name.includes(key)) return url;
-  }
-  return `${FISH_CDN_BASE}/apollo-boneless.webp`;
-}
-
 /**
  * Screen: CP-07 — Digital Pickup Pass / QR Ticket Screen
  * Traceability: PondFish Customer Mobile App UI Specification & pondfish.in Coastal Standards
- * 
- * Provides:
- * 1. Clean counter boarding pass design
- * 2. High-contrast QR code for store scanner
- * 3. Store location, pickup window, and items summary
- * 4. Zero clip-art emojis, website typography & colors
+ *
+ * Features:
+ * - Fetches full booking details via api.getBookingDetails(bookingId) when items are missing
+ * - Renders a genuine ISO/IEC 18004 QR code pixel matrix from booking.qr_code_data / booking_code
+ * - Maps exact backend schema (`quantity_kg`, `subtotal`, `fish_image_url`, `total_amount` with `?? 0`)
+ * - Stabilizes countdown interval on primitive `expiresAtMs` without recreating timers per render
+ * - Zero hardcoded fake fish items, fake ₹750 fallback, or fake Indiranagar store text
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -47,46 +20,168 @@ import {
   Alert,
   StatusBar,
   Platform,
-  Image,
+  ActivityIndicator,
 } from 'react-native';
 import { api } from '../services/api';
+import OptimizedFishImage from '../components/OptimizedFishImage';
+import ErrorStateView from '../components/ErrorStateView';
+import { generateQrMatrix } from '../utils/qr-matrix';
+
+function QrTicketGraphic({ value, size = 180 }) {
+  const qr = useMemo(() => {
+    try {
+      return generateQrMatrix(value);
+    } catch {
+      return null;
+    }
+  }, [value]);
+
+  if (!qr) {
+    return (
+      <View style={[styles.qrFallbackBox, { width: size, height: size }]}>
+        <Text style={styles.qrFallbackCode}>{value || 'UNAVAILABLE'}</Text>
+      </View>
+    );
+  }
+
+  const quietMargin = 8;
+  const innerSize = size - quietMargin * 2;
+  const moduleSize = Math.floor((innerSize / qr.size) * 100) / 100;
+  const exactGridSize = moduleSize * qr.size;
+
+  return (
+    <View
+      style={[styles.qrMatrixOuter, { width: size, height: size }]}
+      testID="qr-code-matrix"
+      accessibilityLabel={`Pickup QR code for ${value}`}
+    >
+      <View style={{ width: exactGridSize, height: exactGridSize }}>
+        {qr.modules.map((row, rIdx) => (
+          <View key={rIdx} style={{ flexDirection: 'row', height: moduleSize }}>
+            {row.map((dark, cIdx) => (
+              <View
+                key={cIdx}
+                style={{
+                  width: moduleSize,
+                  height: moduleSize,
+                  backgroundColor: dark ? '#0F2C59' : '#FFFFFF',
+                }}
+              />
+            ))}
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
 
 export default function BookingConfirmationScreen({ routeParams = {}, onNavigate }) {
-  const booking = routeParams.booking || {};
-  const hasValidBooking = Boolean(booking && (booking.id || booking.booking_code));
+  const initialBooking = routeParams.booking || null;
+  const bookingId = routeParams.bookingId || initialBooking?.id || null;
 
+  const [booking, setBooking] = useState(initialBooking);
+  const [loading, setLoading] = useState(
+    Boolean(bookingId && (!initialBooking || !Array.isArray(initialBooking.items)))
+  );
+  const [error, setError] = useState(null);
   const [cancelling, setCancelling] = useState(false);
-  const [cancelled, setCancelled] = useState(booking.status === 'CANCELLED');
-  const isCompleted = booking.status === 'COMPLETED';
-
-  const expiresAt = booking.expires_at ? new Date(booking.expires_at) : null;
-  const isExpired = expiresAt && expiresAt < new Date() && !isCompleted && !cancelled;
-
   const [timeLeft, setTimeLeft] = useState('');
 
+  const isMountedRef = useRef(true);
+  const requestSeqRef = useRef(0);
+  const abortControllerRef = useRef(null);
+  const hasSeedBookingRef = useRef(Boolean(initialBooking));
+  hasSeedBookingRef.current = Boolean(booking || initialBooking);
+
   useEffect(() => {
-    if (!expiresAt || isCompleted || cancelled) return;
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+    };
+  }, []);
+
+  const fetchDetails = useCallback(async () => {
+    if (!bookingId) {
+      setLoading(false);
+      return;
+    }
+
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    abortControllerRef.current = controller;
+
+    const currentSeq = ++requestSeqRef.current;
+    if (!hasSeedBookingRef.current) {
+      setLoading(true);
+    }
+    setError(null);
+
+    try {
+      const res = await api.getBookingDetails(bookingId, { signal: controller?.signal });
+      if (!isMountedRef.current || currentSeq !== requestSeqRef.current) return;
+
+      if (res?.data) {
+        setBooking(res.data);
+      } else if (!hasSeedBookingRef.current) {
+        setError('Booking details could not be found.');
+      }
+    } catch (err) {
+      if (!isMountedRef.current || currentSeq !== requestSeqRef.current) return;
+      if (err?.code === 'API_ABORTED') return;
+      if (!hasSeedBookingRef.current) {
+        setError(err.message || 'Unable to load booking ticket.');
+      }
+    } finally {
+      if (isMountedRef.current && currentSeq === requestSeqRef.current) {
+        setLoading(false);
+      }
+    }
+  }, [bookingId]);
+
+  useEffect(() => {
+    setBooking(routeParams.booking || null);
+    fetchDetails();
+  }, [bookingId, routeParams.booking, fetchDetails]);
+
+  const status = booking?.status || '';
+  const isCancelled = status === 'CANCELLED';
+  const isCompleted = status === 'COMPLETED';
+  const expiresAtMs = booking?.expires_at ? new Date(booking.expires_at).getTime() : NaN;
+  const hasValidExpiry = Number.isFinite(expiresAtMs);
+  const isExpired =
+    status === 'EXPIRED' || (hasValidExpiry && expiresAtMs < Date.now() && !isCompleted && !isCancelled);
+
+  // Stabilized countdown timer keyed by primitive expiresAtMs
+  useEffect(() => {
+    if (!hasValidExpiry || isCompleted || isCancelled || status === 'EXPIRED') {
+      setTimeLeft('');
+      return undefined;
+    }
 
     function updateCountdown() {
-      const now = new Date();
-      const diffMs = expiresAt.getTime() - now.getTime();
+      const diffMs = expiresAtMs - Date.now();
       if (diffMs <= 0) {
         setTimeLeft('Expired');
         return;
       }
-      const totalSecs = Math.floor(diffMs / 1000);
-      const hours = Math.floor(totalSecs / 3600);
-      const minutes = Math.floor((totalSecs % 3600) / 60);
+      const totalMins = Math.floor(diffMs / 60000);
+      const hours = Math.floor(totalMins / 60);
+      const minutes = totalMins % 60;
       setTimeLeft(`${hours}h ${minutes}m left`);
     }
 
     updateCountdown();
-    const interval = setInterval(updateCountdown, 1000);
+    const interval = setInterval(updateCountdown, 15000);
     return () => clearInterval(interval);
-  }, [expiresAt, isCompleted, cancelled]);
+  }, [expiresAtMs, hasValidExpiry, isCompleted, isCancelled, status]);
 
   async function handleCancelBooking() {
-    if (!booking?.id) return;
+    if (!booking?.id || cancelling) return;
 
     Alert.alert(
       'Cancel Reservation',
@@ -97,15 +192,24 @@ export default function BookingConfirmationScreen({ routeParams = {}, onNavigate
           text: 'Yes, Cancel',
           style: 'destructive',
           onPress: async () => {
+            if (!isMountedRef.current) return;
             setCancelling(true);
             try {
-              await api.cancelBooking(booking.id);
-              setCancelled(true);
+              const res = await api.cancelBooking(booking.id);
+              if (!isMountedRef.current) return;
+              setBooking((prev) => ({
+                ...(prev || {}),
+                ...(res?.data || {}),
+                status: 'CANCELLED',
+              }));
               Alert.alert('Reservation Cancelled', 'Your booking reservation has been cancelled.');
             } catch (err) {
+              if (!isMountedRef.current) return;
               Alert.alert('Cancellation Error', err.message || 'Unable to cancel booking.');
             } finally {
-              setCancelling(false);
+              if (isMountedRef.current) {
+                setCancelling(false);
+              }
             }
           },
         },
@@ -113,6 +217,49 @@ export default function BookingConfirmationScreen({ routeParams = {}, onNavigate
     );
   }
 
+  const goBack = () => {
+    const target =
+      routeParams?.returnTo && routeParams.returnTo !== 'BOOKING_CONFIRMATION'
+        ? routeParams.returnTo
+        : 'BOOKING_HISTORY';
+    if (onNavigate) onNavigate(target);
+  };
+
+  if (loading && !booking) {
+    return (
+      <View style={[styles.container, styles.emptyContainer]}>
+        <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+        <ActivityIndicator size="large" color="#1E56A0" />
+        <Text style={[styles.emptySub, { marginTop: 12 }]}>Loading digital pickup pass...</Text>
+      </View>
+    );
+  }
+
+  if (error && !booking) {
+    return (
+      <View style={styles.container}>
+        <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+        <View style={styles.header}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={goBack}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
+            <Text style={styles.backBtnText}>←</Text>
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Digital Store Pickup Pass</Text>
+        </View>
+        <ErrorStateView
+          title="Unable to load booking pass"
+          message={error}
+          onRetry={fetchDetails}
+        />
+      </View>
+    );
+  }
+
+  const hasValidBooking = Boolean(booking && (booking.id || booking.booking_code));
   if (!hasValidBooking) {
     return (
       <View style={[styles.container, styles.emptyContainer]}>
@@ -131,158 +278,198 @@ export default function BookingConfirmationScreen({ routeParams = {}, onNavigate
     );
   }
 
-  const items = booking.items || [
-    { fish_name: 'APPOLLO BONE LESS', weight_kg: 1.5, cutting_style: 'Curry Cut (Medium)', price: 750 }
-  ];
+  const items = Array.isArray(booking.items) ? booking.items : [];
+  const bookingCode = booking.booking_code || booking.id;
+  const qrPayload = booking.qr_code_data || bookingCode;
+  const totalAmount = Number(booking.total_amount ?? 0);
+  const storeLabel =
+    booking.store_name ||
+    (booking.store_id ? `Store Counter (${booking.store_id})` : 'PondFish Retail Counter');
 
-  const bookingCode = booking.booking_code || booking.id || 'PF-2026-9821';
-  const displayStatus = cancelled ? 'CANCELLED' : isCompleted ? 'COMPLETED' : isExpired ? 'EXPIRED' : 'READY FOR PICKUP';
+  const pickupWindowText = booking.pickup_slot
+    ? booking.pickup_slot
+    : hasValidExpiry
+    ? `Valid until ${new Date(expiresAtMs).toLocaleDateString('en-IN', {
+        day: 'numeric',
+        month: 'short',
+      })}, ${new Date(expiresAtMs).toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })}`
+    : 'Counter Pickup Reservation';
+
+  const displayStatus = isCancelled
+    ? 'CANCELLED'
+    : isCompleted
+    ? 'COMPLETED'
+    : isExpired
+    ? 'EXPIRED'
+    : 'READY FOR PICKUP';
 
   return (
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
 
-      {/* Top Header */}
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.backBtn}
-          onPress={() => onNavigate && onNavigate('BOOKING_HISTORY')}
+          onPress={goBack}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
           activeOpacity={0.7}
         >
           <Text style={styles.backBtnText}>←</Text>
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={styles.headerTitle}>Digital Store Pickup Pass</Text>
-          <Text style={styles.headerSub}>Present at PondFish Counter</Text>
+          <Text style={styles.headerSub}>Present QR at PondFish Counter</Text>
         </View>
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {/* Boarding Pass Ticket Container */}
         <View style={styles.ticketCard}>
-          {/* Ticket Header */}
           <View style={styles.ticketTopBar}>
-            <View>
+            <View style={{ flex: 1, paddingRight: 8 }}>
               <Text style={styles.brandTitle}>PONDFISH HARVEST PASS</Text>
               <Text style={styles.bookingNumber}>{bookingCode}</Text>
             </View>
-            <View style={[
-              styles.statusPill,
-              cancelled ? styles.statusCancelled : isCompleted ? styles.statusCompleted : styles.statusActive
-            ]}>
-              <Text style={[
-                styles.statusPillText,
-                cancelled ? styles.textCancelled : isCompleted ? styles.textCompleted : styles.textActive
-              ]}>
+            <View
+              style={[
+                styles.statusPill,
+                isCancelled
+                  ? styles.statusCancelled
+                  : isCompleted
+                  ? styles.statusCompleted
+                  : isExpired
+                  ? styles.statusExpired
+                  : styles.statusActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.statusPillText,
+                  isCancelled
+                    ? styles.textCancelled
+                    : isCompleted
+                    ? styles.textCompleted
+                    : isExpired
+                    ? styles.textExpired
+                    : styles.textActive,
+                ]}
+              >
                 {displayStatus}
               </Text>
             </View>
           </View>
 
-          {/* Ticket Tear Line (Dashed) */}
           <View style={styles.tearLineContainer}>
             <View style={styles.tearCircleLeft} />
             <View style={styles.dashedLine} />
             <View style={styles.tearCircleRight} />
           </View>
 
-          {/* QR Code Presentation Canvas */}
+          {/* Real Scannable QR Code Matrix */}
           <View style={styles.qrCanvas}>
             <View style={styles.qrBox}>
-              <View style={styles.qrCornerTL} />
-              <View style={styles.qrCornerTR} />
-              <View style={styles.qrCornerBL} />
-              <View style={styles.qrCornerBR} />
-              <View style={styles.qrPatternBox}>
-                <Text style={styles.qrPatternGlyphs}>
-                  █████ █ █ █████{'\n'}
-                  █   █ █ █ █   █{'\n'}
-                  █ █ █ █   █ █ █{'\n'}
-                  █████ █ █ █████{'\n'}
-                  █ █ █ ███ █ █ █{'\n'}
-                  █████ █ █ █████{'\n'}
-                  █   █ █ █ █   █{'\n'}
-                  █████ █ █ █████
-                </Text>
-              </View>
-              {isCompleted && (
+              <QrTicketGraphic value={qrPayload} size={184} />
+              {(isCompleted || isCancelled || isExpired) && (
                 <View style={styles.redeemedOverlay}>
-                  <Text style={styles.redeemedText}>COLLECTED</Text>
+                  <Text style={styles.redeemedText}>
+                    {isCompleted ? 'COLLECTED' : isCancelled ? 'CANCELLED' : 'EXPIRED'}
+                  </Text>
                 </View>
               )}
             </View>
             <Text style={styles.qrHelperText}>
-              Scan barcode at counter to verify reservation & collect fresh cuts
+              Scan QR pass at counter to verify reservation & collect fresh cuts
             </Text>
           </View>
 
-          {/* Store Location & Pickup Time */}
           <View style={styles.pickupInfoBox}>
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>STORE LOCATION</Text>
-              <Text style={styles.infoVal}>
-                {booking.store_name || 'Indiranagar Flagship Counter'}
-              </Text>
-              <Text style={styles.infoSub}>12th Main Road, Indiranagar, Bengaluru</Text>
+              <Text style={styles.infoVal}>{storeLabel}</Text>
+              {Boolean(booking.store_address) && (
+                <Text style={styles.infoSub}>{booking.store_address}</Text>
+              )}
             </View>
 
             <View style={styles.infoRowDivider} />
 
             <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>PICKUP TIME SLOT</Text>
-              <Text style={styles.infoVal}>
-                {booking.pickup_slot || 'Today, 5:00 PM – 7:00 PM'}
-              </Text>
-              {Boolean(timeLeft) && !isCompleted && !cancelled && (
-                <Text style={styles.countdownText}>⏱ Window closes in {timeLeft}</Text>
+              <Text style={styles.infoLabel}>PICKUP VALIDITY</Text>
+              <Text style={styles.infoVal}>{pickupWindowText}</Text>
+              {Boolean(timeLeft) && !isCompleted && !isCancelled && !isExpired && (
+                <Text style={styles.countdownText}>Window closes in {timeLeft}</Text>
               )}
             </View>
           </View>
 
-          {/* Reserved Items */}
+          {/* Reserved Catch Items */}
           <View style={styles.itemsSection}>
             <Text style={styles.itemsSectionHeader}>RESERVED CATCH ITEMS</Text>
-            {items.map((item, idx) => (
-              <View key={idx} style={styles.itemRow}>
-                <View style={styles.confirmFishThumb}>
-                  <Image
-                    source={{ uri: getFishImage(item.fish_name, item.image_url || item.imageUrl) }}
-                    style={styles.confirmFishImg}
-                    resizeMode="contain"
-                  />
-                </View>
-                <View style={{ flex: 1, marginLeft: 12 }}>
-                  <Text style={styles.itemName}>{item.fish_name}</Text>
-                  <Text style={styles.itemMeta}>
-                    {item.weight_kg ? `${item.weight_kg} kg` : '1.5 kg'} • {item.cutting_style || 'Curry Cut'}
-                  </Text>
-                </View>
-                <Text style={styles.itemPrice}>₹{item.price || booking.total_amount || 750}</Text>
-              </View>
-            ))}
+            {loading && items.length === 0 ? (
+              <ActivityIndicator size="small" color="#1E56A0" style={{ marginVertical: 10 }} />
+            ) : items.length === 0 ? (
+              <Text style={styles.itemMeta}>
+                {Number(booking.item_count ?? 0)} varieties •{' '}
+                {Number(booking.total_quantity_kg ?? 0)} kg total reserved
+              </Text>
+            ) : (
+              items.map((item, idx) => {
+                const qtyKg = Number(item.quantity_kg ?? item.weight_kg ?? 0);
+                const lineAmount = Number(
+                  item.subtotal ?? item.price ?? Number(item.unit_price ?? 0) * qtyKg
+                );
+                const thumbUri = item.fish_image_url || item.image_url || item.imageUrl;
+
+                return (
+                  <View key={item.id || item.fish_id || idx} style={styles.itemRow}>
+                    <View style={styles.confirmFishThumb}>
+                      <OptimizedFishImage
+                        uri={thumbUri}
+                        style={styles.confirmFishImg}
+                        resizeMode="contain"
+                      />
+                    </View>
+                    <View style={{ flex: 1, marginLeft: 12 }}>
+                      <Text style={styles.itemName}>{item.fish_name}</Text>
+                      <Text style={styles.itemMeta}>
+                        {qtyKg} kg{item.cutting_style ? ` • ${item.cutting_style}` : ' • Store-dressed pickup'}
+                      </Text>
+                    </View>
+                    <Text style={styles.itemPrice}>₹{lineAmount.toFixed(2)}</Text>
+                  </View>
+                );
+              })
+            )}
           </View>
 
-          {/* Total Row */}
           <View style={styles.totalRow}>
             <Text style={styles.totalLabel}>Total Reservation Amount</Text>
-            <Text style={styles.totalVal}>₹{booking.total_amount || 750}</Text>
+            <Text style={styles.totalVal}>₹{totalAmount.toFixed(2)}</Text>
           </View>
         </View>
 
-        {/* Counter Instructions */}
         <View style={styles.instructionsCard}>
           <Text style={styles.instructionsTitle}>Counter Pickup Instructions</Text>
-          <Text style={styles.instructionStep}>1. Walk in to the PondFish store during your pickup window.</Text>
-          <Text style={styles.instructionStep}>2. Present this Digital QR Pass to the counter clerk.</Text>
-          <Text style={styles.instructionStep}>3. Your harvest is dressed, packed in 2°C–4°C cold chain, and handed over immediately.</Text>
+          <Text style={styles.instructionStep}>
+            1. Visit the PondFish store counter before your reservation window expires.
+          </Text>
+          <Text style={styles.instructionStep}>
+            2. Present this Digital QR Pass to the counter clerk for instant verification.
+          </Text>
+          <Text style={styles.instructionStep}>
+            3. Your catch is dressed, cleaned, and packed fresh in cold-chain storage at pickup.
+          </Text>
         </View>
 
-        {/* Cancel Action */}
-        {!isCompleted && !cancelled && !isExpired && (
+        {!isCompleted && !isCancelled && !isExpired && (
           <TouchableOpacity
             style={styles.cancelBtn}
             onPress={handleCancelBooking}
             disabled={cancelling}
+            accessibilityRole="button"
           >
             <Text style={styles.cancelBtnText}>
               {cancelling ? 'Cancelling Reservation...' : 'Cancel Reservation'}
@@ -310,9 +497,9 @@ const styles = StyleSheet.create({
     borderBottomColor: '#E2E8F0',
   },
   backBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
@@ -327,7 +514,6 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '800',
     color: '#0F2C59',
-    letterSpacing: -0.3,
   },
   headerSub: {
     fontSize: 12,
@@ -345,10 +531,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
     overflow: 'hidden',
-    shadowColor: '#0F2C59',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
     elevation: 3,
     marginBottom: 16,
   },
@@ -370,7 +552,6 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     color: '#0F2C59',
     marginTop: 2,
-    letterSpacing: -0.3,
   },
   statusPill: {
     paddingHorizontal: 10,
@@ -383,7 +564,7 @@ const styles = StyleSheet.create({
     borderColor: '#A7F3D0',
   },
   textActive: {
-    color: '#159C57',
+    color: '#047857',
     fontSize: 10,
     fontWeight: '800',
   },
@@ -392,7 +573,7 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
   },
   textCompleted: {
-    color: '#64748B',
+    color: '#475569',
     fontSize: 10,
     fontWeight: '800',
   },
@@ -405,12 +586,24 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
   },
+  statusExpired: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+  },
+  textExpired: {
+    color: '#B45309',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  statusPillText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
   tearLineContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     height: 20,
     overflow: 'hidden',
-    position: 'relative',
   },
   tearCircleLeft: {
     width: 20,
@@ -445,9 +638,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   qrBox: {
-    width: 170,
-    height: 170,
-    backgroundColor: '#F8FAFC',
+    padding: 6,
+    backgroundColor: '#FFFFFF',
     borderRadius: 12,
     borderWidth: 1.5,
     borderColor: '#E2E8F0',
@@ -456,64 +648,26 @@ const styles = StyleSheet.create({
     position: 'relative',
     marginBottom: 12,
   },
-  qrCornerTL: {
-    position: 'absolute',
-    top: 6,
-    left: 6,
-    width: 16,
-    height: 16,
-    borderTopWidth: 2.5,
-    borderLeftWidth: 2.5,
-    borderColor: '#0F2C59',
-  },
-  qrCornerTR: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
-    width: 16,
-    height: 16,
-    borderTopWidth: 2.5,
-    borderRightWidth: 2.5,
-    borderColor: '#0F2C59',
-  },
-  qrCornerBL: {
-    position: 'absolute',
-    bottom: 6,
-    left: 6,
-    width: 16,
-    height: 16,
-    borderBottomWidth: 2.5,
-    borderLeftWidth: 2.5,
-    borderColor: '#0F2C59',
-  },
-  qrCornerBR: {
-    position: 'absolute',
-    bottom: 6,
-    right: 6,
-    width: 16,
-    height: 16,
-    borderBottomWidth: 2.5,
-    borderRightWidth: 2.5,
-    borderColor: '#0F2C59',
-  },
-  qrPatternBox: {
+  qrMatrixOuter: {
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  qrPatternGlyphs: {
+  qrFallbackBox: {
+    backgroundColor: '#F8FAFC',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 12,
+  },
+  qrFallbackCode: {
     fontFamily: Platform.OS === 'android' ? 'monospace' : 'Courier',
-    fontSize: 13,
-    lineHeight: 14,
+    fontSize: 12,
     color: '#0F2C59',
-    letterSpacing: 2,
+    fontWeight: '700',
     textAlign: 'center',
   },
   redeemedOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(15, 44, 89, 0.85)',
     borderRadius: 12,
     alignItems: 'center',
@@ -529,7 +683,7 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: '#64748B',
     textAlign: 'center',
-    maxWidth: 240,
+    maxWidth: 250,
     fontWeight: '500',
   },
   pickupInfoBox: {
@@ -562,14 +716,14 @@ const styles = StyleSheet.create({
   infoSub: {
     fontSize: 11,
     color: '#64748B',
-    marginTop: 1,
+    marginTop: 2,
     fontWeight: '500',
   },
   countdownText: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '700',
     color: '#B45309',
-    marginTop: 3,
+    marginTop: 4,
   },
   itemsSection: {
     paddingHorizontal: 16,
@@ -582,7 +736,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     marginBottom: 8,
   },
-    confirmFishThumb: {
+  confirmFishThumb: {
     width: 52,
     height: 52,
     borderRadius: 10,
@@ -611,7 +765,7 @@ const styles = StyleSheet.create({
     color: '#0F2C59',
   },
   itemMeta: {
-    fontSize: 11,
+    fontSize: 11.5,
     color: '#64748B',
     marginTop: 1,
   },
@@ -663,11 +817,11 @@ const styles = StyleSheet.create({
   },
   cancelBtn: {
     alignItems: 'center',
-    paddingVertical: 12,
+    paddingVertical: 14,
   },
   cancelBtnText: {
     color: '#DC2626',
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '700',
   },
   emptyContainer: {

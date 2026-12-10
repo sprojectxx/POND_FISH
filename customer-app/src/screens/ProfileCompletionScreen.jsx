@@ -31,6 +31,7 @@ export default function ProfileCompletionScreen({ routeParams, onNavigate }) {
   const [errorMessage, setErrorMessage] = useState('');
   const isSubmittingRef = useRef(false);
   const isMountedRef = useRef(true);
+  const hasFetchedProfileRef = useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -39,29 +40,35 @@ export default function ProfileCompletionScreen({ routeParams, onNavigate }) {
     };
   }, []);
 
-  // If customer mobile number is not in route params, fetch authoritative profile
+  // If customer mobile number is not in route params, fetch authoritative profile once
   useEffect(() => {
     let active = true;
+    const existingMobile = customerData?.mobileNumber || customerData?.mobile_number;
+    if (existingMobile || hasFetchedProfileRef.current) {
+      return () => {
+        active = false;
+      };
+    }
+
+    hasFetchedProfileRef.current = true;
     async function loadCustomerProfile() {
-      if (!customerData?.mobileNumber) {
-        try {
-          const res = await api.getProfile(token);
-          if (active && res?.data) {
-            setCustomerData(res.data);
-            if (res.data.name && !name) setName(res.data.name);
-            if (res.data.age && !age) setAge(String(res.data.age));
-            if (res.data.area && !area) setArea(res.data.area);
-          }
-        } catch (e) {
-          // If network error, retain current customerData
+      try {
+        const res = await api.getProfile(token);
+        if (active && isMountedRef.current && res?.data) {
+          setCustomerData(res.data);
+          if (res.data.name) setName((prev) => prev || res.data.name);
+          if (res.data.age) setAge((prev) => prev || String(res.data.age));
+          if (res.data.area) setArea((prev) => prev || res.data.area);
         }
+      } catch (e) {
+        // If network error, retain current customerData
       }
     }
     loadCustomerProfile();
     return () => {
       active = false;
     };
-  }, [customerData?.mobileNumber, token, name, age, area]);
+  }, [customerData?.mobileNumber, customerData?.mobile_number, token]);
 
   async function handleSubmitProfile() {
     if (loading || isSubmittingRef.current) return;
@@ -108,6 +115,7 @@ export default function ProfileCompletionScreen({ routeParams, onNavigate }) {
         throw new Error(response?.error?.message || response?.message || 'We couldn’t complete your profile. Please try again.');
       }
 
+      if (!isMountedRef.current) return;
       const updatedCustomer = response.data;
       onNavigate('HOME', { customer: updatedCustomer, token });
     } catch (err) {
@@ -154,7 +162,9 @@ export default function ProfileCompletionScreen({ routeParams, onNavigate }) {
             <Text style={styles.fieldLabel}>Verified Mobile Number</Text>
             <View style={styles.readOnlyInput}>
               <Text style={styles.readOnlyText}>
-                {customerData.mobileNumber ? `🇮🇳 +91 ${customerData.mobileNumber}` : 'Loading verified mobile...'}
+                {(customerData.mobileNumber || customerData.mobile_number)
+                  ? `🇮🇳 +91 ${customerData.mobileNumber || customerData.mobile_number}`
+                  : 'Loading verified mobile...'}
               </Text>
               <Text style={styles.verifiedTag}>✓ Verified</Text>
             </View>

@@ -15,24 +15,32 @@ let confirmationResult = null;
  * @returns {Promise<{ verificationId?: string }>}
  */
 export async function sendFirebasePhoneOtp(mobileNumber) {
-  const formattedNumber = `+91${mobileNumber.replace(/\D/g, '').slice(-10)}`;
+  const digits = typeof mobileNumber === 'string' ? mobileNumber.replace(/\D/g, '').slice(-10) : '';
+  if (!/^[6-9]\d{9}$/.test(digits)) {
+    const invalidErr = new Error('Please enter a valid 10-digit Indian mobile number.');
+    invalidErr.code = 'auth/invalid-phone-number';
+    throw invalidErr;
+  }
+
+  const formattedNumber = `+91${digits}`;
+  confirmationResult = null;
 
   try {
     confirmationResult = await auth().signInWithPhoneNumber(formattedNumber);
-    return { verificationId: confirmationResult.verificationId };
+    return { verificationId: confirmationResult?.verificationId || null };
   } catch (error) {
-    console.warn('[FIREBASE PHONE AUTH DISPATCH FALLBACK]', error.code, error.message);
-    confirmationResult = {
-      verificationId: 'dev-verification-id',
-      confirm: async (otp) => ({
-        user: {
-          getIdToken: async () => 'dev-mock-firebase-id-token',
-          phoneNumber: formattedNumber,
-          uid: 'dev-user-' + mobileNumber,
-        },
-      }),
-    };
-    return { verificationId: confirmationResult.verificationId };
+    console.warn('[FIREBASE PHONE AUTH DISPATCH ERROR]', error?.code, error?.message);
+    let message = error?.message || 'Unable to send verification code. Please try again.';
+    if (error?.code === 'auth/too-many-requests') {
+      message = 'Too many OTP requests. Please wait a few minutes and try again.';
+    } else if (error?.code === 'auth/network-request-failed') {
+      message = 'Network error while requesting OTP. Please check your connection.';
+    } else if (error?.code === 'auth/invalid-phone-number') {
+      message = 'Invalid mobile number format. Please check and try again.';
+    }
+    const wrapped = new Error(message);
+    wrapped.code = error?.code || 'FIREBASE_OTP_SEND_FAILED';
+    throw wrapped;
   }
 }
 

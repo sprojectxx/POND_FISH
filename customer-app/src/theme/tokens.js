@@ -25,8 +25,8 @@ export const Colors = {
 
   // Monochromes & Typography
   textPrimary: '#0D203B',      // High contrast primary body and titles (WCAG AAA)
-  textSecondary: '#64748B',    // Subtitles, metadata, secondary timestamps (WCAG AA)
-  textMuted: '#94A3B8',        // Placeholders, disabled icons, helper captions
+  textSecondary: '#475569',    // Subtitles, metadata, secondary timestamps (WCAG AAA)
+  textMuted: '#64748B',        // Captions, helper text with WCAG AA contrast on light surfaces
   textWhite: '#FFFFFF',        // Text on dark/action backgrounds
 
   // Borders & Dividers
@@ -182,5 +182,10 @@ export const Layout = {
   stickyCartBarHeight: 52,
   minTouchTarget: 48,
   headerHeight: 60,
+};
+
+export const Support = {
+  whatsappDigits: '919876512345',
+  whatsappDisplay: '+91 98765 12345',
 };
 

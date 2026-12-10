@@ -14,6 +14,7 @@ export default function CartBadgeButton({ count = 0, onPress, style }) {
       style={[styles.button, style]}
       onPress={onPress}
       activeOpacity={0.7}
+      accessibilityRole="button"
       accessibilityLabel={`Shopping cart with ${count} items`}
     >
       <Text style={styles.icon}>🛒</Text>
@@ -28,9 +29,9 @@ export default function CartBadgeButton({ count = 0, onPress, style }) {
 
 const styles = StyleSheet.create({
   button: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
+    width: 44,
+    height: 44,
+    borderRadius: 12,
     backgroundColor: colors.bgSurface,
     borderWidth: 1,
     borderColor: colors.border,

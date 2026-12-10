@@ -18,12 +18,13 @@ import {
   Modal,
   StatusBar,
   Image,
+  Share,
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { api } from '../services/api';
 import RazorpayCheckout from 'react-native-razorpay';
 
-export default function SubscriptionScreen({ onNavigate }) {
+export default function SubscriptionScreen({ routeParams = {}, onNavigate }) {
   const scrollViewRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -168,15 +169,16 @@ export default function SubscriptionScreen({ onNavigate }) {
     try {
       // 1. Authoritative server purchase intent
       const purchaseRes = await api.purchaseSubscription(selectedPlan.id);
+      if (!isMountedRef.current) return;
 
-      if (!purchaseRes.success) {
-        throw new Error(purchaseRes.error?.message || 'Failed to initiate plan purchase.');
+      if (!purchaseRes?.success) {
+        throw new Error(purchaseRes?.error?.message || 'Failed to initiate plan purchase.');
       }
 
-      const orderData = purchaseRes.data;
+      const orderData = purchaseRes.data || {};
 
       // Check if genuine payment gateway is configured on server
-      if (orderData.configured === false) {
+      if (orderData.configured === false || !orderData.orderId) {
         Alert.alert(
           'Payment Gateway Notice',
           'Genuine Razorpay credentials are not configured on this server environment. In production, the Razorpay Checkout gateway would complete the payment.'
@@ -201,6 +203,7 @@ export default function SubscriptionScreen({ onNavigate }) {
       try {
         razorpayResponse = await RazorpayCheckout.open(options);
       } catch (payErr) {
+        if (!isMountedRef.current) return;
         const isCancelled = payErr?.code === 0 ||
           (typeof payErr?.description === 'string' &&
             (payErr.description.toLowerCase().includes('cancelled') ||
@@ -214,6 +217,7 @@ export default function SubscriptionScreen({ onNavigate }) {
         setPurchasing(false);
         return;
       }
+      if (!isMountedRef.current) return;
 
       // 3. Verify HMAC signature on backend and activate subscription atomically
       const verifyRes = await api.verifySubscriptionPayment({
@@ -222,20 +226,22 @@ export default function SubscriptionScreen({ onNavigate }) {
         razorpayPaymentId: razorpayResponse.razorpay_payment_id,
         razorpaySignature: razorpayResponse.razorpay_signature,
       });
+      if (!isMountedRef.current) return;
 
       if (verifyRes.success) {
         setPurchaseModalVisible(false);
+        const activatedTitle = selectedPlan.title;
         setSelectedPlan(null);
+        await loadData(true);
         Alert.alert(
           'Subscription Activated!',
-          `Your ${selectedPlan.title} subscription has been activated successfully!`,
-          [{ text: 'OK', onPress: () => loadData() }]
+          `Your ${activatedTitle} subscription has been activated successfully!`
         );
-        loadData();
       } else {
         throw new Error(verifyRes.error?.message || 'Subscription verification failed.');
       }
     } catch (err) {
+      if (!isMountedRef.current) return;
       if (err.code === 'PLAN_NOT_FOUND') {
         Alert.alert('Plan Error', 'Selected subscription plan not found.');
       } else if (err.code === 'PAYMENT_GATEWAY_NOT_CONFIGURED') {
@@ -247,50 +253,61 @@ export default function SubscriptionScreen({ onNavigate }) {
         );
       }
     } finally {
-      setPurchasing(false);
+      if (isMountedRef.current) {
+        setPurchasing(false);
+      }
     }
   };
 
   const hasActiveSub = Boolean(subscriptionState?.hasSubscription && subscriptionState?.subscription);
   const sub = subscriptionState?.subscription;
 
-  // Authoritative fallback plans matching database catalogue
-  const fallbackPlan1 = {
-    id: '45e1db62-eff1-43b9-ba52-0c83153be3db',
-    title: 'Type 1 — Weekly Family Fresh',
-    price: 2000,
-    creditAmount: 2000,
-    weeklyQtyLimitKg: 2.0,
-    validityDays: 30,
-  };
-  const fallbackPlan2 = {
-    id: 'ae4e46b0-81f5-4015-860c-55fb240c3ea1',
-    title: 'Type 2 — Premium Seafood Feast',
-    price: 6000,
-    creditAmount: 6000,
-    weeklyQtyLimitKg: 3.0,
-    validityDays: 30,
-  };
-
-  const plan1 = plans.find(p => p.price < 5000 || (p.title && p.title.toLowerCase().includes('type 1'))) || plans[0] || fallbackPlan1;
-  const plan2 = plans.find(p => p.price >= 5000 || (p.title && p.title.toLowerCase().includes('type 2'))) || plans[1] || fallbackPlan2;
+  const plan1 = plans.find(p => Number(p.price) < 5000 || (p.title && p.title.toLowerCase().includes('type 1'))) || plans[0] || null;
+  const plan2 = plans.find(p => (plan1 ? p.id !== plan1.id : true) && (Number(p.price) >= 5000 || (p.title && p.title.toLowerCase().includes('type 2')))) || (plans.length > 1 ? plans[1] : null);
 
   const isPlan1Current = Boolean(
-    hasActiveSub && (
-      sub?.planId === plan1?.id ||
+    hasActiveSub && plan1 && (
+      sub?.planId === plan1.id ||
       (sub?.planTitle && sub.planTitle.toLowerCase().includes('type 1')) ||
       (!(sub?.planTitle && sub.planTitle.toLowerCase().includes('type 2')) && ((sub?.planPrice || 0) <= 3000 || (sub?.weeklyLimitKg || 0) <= 2.5))
     )
   );
 
   const isPlan2Current = Boolean(
-    hasActiveSub && (
-      sub?.planId === plan2?.id ||
+    hasActiveSub && plan2 && (
+      sub?.planId === plan2.id ||
       (sub?.planTitle && sub.planTitle.toLowerCase().includes('type 2')) ||
       (sub?.planPrice || 0) > 3000 ||
       (sub?.weeklyLimitKg || 0) > 2.5
     )
   );
+
+  const handleShareStatement = async () => {
+    if (!ledgerEntries.length) {
+      Alert.alert(
+        'No Statement Entries',
+        'Complete a subscription purchase, quota claim, or store scan to generate a statement.'
+      );
+      return;
+    }
+    const header = hasActiveSub
+      ? `PondFish Subscription Statement\nPass: #${(sub?.subscriptionId || sub?.id || '').substring(0, 8).toUpperCase()}\nPlan: ${sub?.planTitle || 'Active Plan'}\nBalance: Rs. ${parseFloat(sub?.creditBalance || 0).toFixed(2)}\nWeekly Remaining: ${sub?.weeklyRemainingKg ?? 0} kg / ${sub?.weeklyLimitKg ?? 0} kg`
+      : 'PondFish Subscription Statement';
+    const lines = ledgerEntries.slice(0, 20).map((entry) => {
+      const amt = parseFloat(entry.amount || 0);
+      const sign = amt >= 0 ? '+' : '-';
+      const dateStr = entry.createdAt ? formatDate(entry.createdAt) : 'Recent';
+      return `• ${dateStr}: ${formatLedgerTitle(entry)} (${sign}Rs. ${Math.abs(amt).toFixed(2)})`;
+    });
+    try {
+      await Share.share({
+        title: 'PondFish Subscription Statement',
+        message: `${header}\n\nRecent Movements:\n${lines.join('\n')}`,
+      });
+    } catch (shareErr) {
+      Alert.alert('Unable to Share', shareErr.message || 'Could not share statement.');
+    }
+  };
 
   // Format dates
   const formatDate = (dateStr) => {
@@ -361,7 +378,7 @@ export default function SubscriptionScreen({ onNavigate }) {
         <Text style={styles.errorIcon}>⚠️</Text>
         <Text style={styles.errorTitle}>Subscription Hub Unavailable</Text>
         <Text style={styles.errorSubtitle}>{error}</Text>
-        <TouchableOpacity style={styles.retryBtn} onPress={loadData} activeOpacity={0.8}>
+        <TouchableOpacity style={styles.retryBtn} onPress={() => loadData(true)} activeOpacity={0.8}>
           <Text style={styles.retryBtnText}>Retry</Text>
         </TouchableOpacity>
       </View>
@@ -377,8 +394,16 @@ export default function SubscriptionScreen({ onNavigate }) {
         <View style={styles.headerLeft}>
           <TouchableOpacity
             style={styles.backButton}
-            onPress={() => onNavigate && onNavigate('HOME')}
+            onPress={() => {
+              const target =
+                routeParams?.returnTo && routeParams.returnTo !== 'SUBSCRIPTION'
+                  ? routeParams.returnTo
+                  : 'HOME';
+              if (onNavigate) onNavigate(target);
+            }}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
           >
             <Text style={styles.backButtonArrow}>←</Text>
           </TouchableOpacity>
@@ -397,8 +422,8 @@ export default function SubscriptionScreen({ onNavigate }) {
               </View>
               <Text style={styles.headerSubtitle}>
                 {hasActiveSub && (sub?.subscriptionId || sub?.id)
-                  ? `Pass #${(sub.subscriptionId || sub.id).substring(0, 7).toUpperCase()} • Madhapur`
-                  : 'PondFish Club Pass • Madhapur'}
+                  ? `Pass #${(sub.subscriptionId || sub.id).substring(0, 7).toUpperCase()}`
+                  : 'PondFish Club Pass'}
               </Text>
             </View>
           </View>
@@ -408,8 +433,12 @@ export default function SubscriptionScreen({ onNavigate }) {
           <TouchableOpacity
             style={styles.headerWalletPill}
             onPress={() => {
-              const target = (hasActiveSub && plans.find(p => p.id === sub?.planId)) || plan1;
-              handleSelectPlan(target);
+              const target = (hasActiveSub && plans.find(p => p.id === sub?.planId)) || plan1 || plans[0];
+              if (target) {
+                handleSelectPlan(target);
+              } else {
+                Alert.alert('Plans Unavailable', 'No subscription plans are currently active.');
+              }
             }}
             activeOpacity={0.8}
           >
@@ -423,7 +452,7 @@ export default function SubscriptionScreen({ onNavigate }) {
 
           <TouchableOpacity
             style={styles.headerAvatarCircle}
-            onPress={() => onNavigate && onNavigate('PROFILE')}
+            onPress={() => onNavigate && onNavigate('PROFILE', { returnTo: 'SUBSCRIPTION' })}
             activeOpacity={0.8}
           >
             <Text style={styles.headerAvatarIcon}>👤</Text>
@@ -523,7 +552,11 @@ export default function SubscriptionScreen({ onNavigate }) {
                 ? `${sub?.weeklyUsedKg ?? '0'} kg claimed this cycle`
                 : 'Select a plan below to activate weekly quota'}
             </Text>
-            <Text style={styles.underBarText}>🕒 Resets Sun 12:00 AM</Text>
+            <Text style={styles.underBarText}>
+              {hasActiveSub
+                ? `${sub?.daysRemaining ?? 0}d left in cycle`
+                : 'Weekly quota starts upon activation'}
+            </Text>
           </View>
 
           {/* Cycle & Next auto-renew footer */}
@@ -547,8 +580,12 @@ export default function SubscriptionScreen({ onNavigate }) {
           <TouchableOpacity
             style={styles.actionCard}
             onPress={() => {
-              const target = (hasActiveSub && plans.find(p => p.id === sub?.planId)) || plan1;
-              handleSelectPlan(target);
+              const target = (hasActiveSub && plans.find(p => p.id === sub?.planId)) || plan1 || plans[0];
+              if (target) {
+                handleSelectPlan(target);
+              } else {
+                Alert.alert('Plans Unavailable', 'No subscription plans are currently active.');
+              }
             }}
             activeOpacity={0.75}
           >
@@ -602,189 +639,216 @@ export default function SubscriptionScreen({ onNavigate }) {
           </View>
         </View>
 
-        {/* Tier Card 1: Type 1 — Weekly Family Fresh */}
-        <View style={[styles.tierCard, isPlan1Current && styles.tierCardActive]}>
-          <View style={styles.tierTopBar}>
-            {isPlan1Current ? (
-              <View style={styles.currentPlanPill}>
-                <Text style={styles.currentPlanPillText}>CURRENT PLAN</Text>
-              </View>
-            ) : (
-              <View style={[styles.chefGourmetPill, { backgroundColor: '#E0F2FE' }]}>
-                <Text style={[styles.chefGourmetPillText, { color: '#0369A1' }]}>STARTER & FAMILY</Text>
-              </View>
-            )}
-            <Text style={styles.billedMonthlyText}>Billed Monthly</Text>
-            <Text style={styles.tierPriceText}>₹{parseFloat(plan1.price || 2000).toLocaleString('en-IN')} <Text style={styles.perMoText}>/ mo</Text></Text>
+        {plans.length === 0 ? (
+          <View style={styles.tierCard}>
+            <Text style={styles.tierTitle}>No Active Plans Available</Text>
+            <Text style={styles.tierDescription}>
+              Subscription plans are currently unavailable from the server. Pull down to refresh.
+            </Text>
           </View>
-
-          <View style={styles.tierTitleRow}>
-            <View style={styles.tierIconBox}>
-              <Text style={styles.tierIconEmoji}>🐟</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.tierTitle}>{plan1.title || 'Type 1 — Weekly Family Fresh'}</Text>
-              <Text style={styles.tierDescription}>
-                Daily freshwater selections: Rohu, Katla, Tilapia & River Murrel.
-              </Text>
-            </View>
-          </View>
-
-          {/* 4 Feature Bullets (2x2 Grid) */}
-          <View style={styles.featureGrid}>
-            <View style={styles.featureGridCol}>
-              <View style={styles.featureItemRow}>
-                <Text style={styles.featureCheck}>✓</Text>
-                <Text style={styles.featureItemText}>{plan1.weeklyQtyLimitKg || 2.0} Kg Weekly Quota</Text>
-              </View>
-              <View style={styles.featureItemRow}>
-                <Text style={styles.featureIcon}>⚓</Text>
-                <Text style={styles.featureItemText}>Harbour Catch Priority</Text>
-              </View>
-            </View>
-            <View style={styles.featureGridCol}>
-              <View style={styles.featureItemRow}>
-                <Text style={styles.featureBolt}>⚡</Text>
-                <Text style={styles.featureItemText}>Free 8-min Express</Text>
-              </View>
-              <View style={styles.featureItemRow}>
-                <Text style={styles.featureIcon}>✂</Text>
-                <Text style={styles.featureItemText}>Curated Descaling Cuts</Text>
-              </View>
-            </View>
-          </View>
-
-          <View style={styles.tierFooterDivider} />
-          {isPlan1Current ? (
-            <View style={styles.tierFooterRow}>
-              <View style={styles.renewsRow}>
-                <Text style={styles.renewsIcon}>🔄</Text>
-                <Text style={styles.renewsText}>
-                  {sub?.expiresAt ? `Renews ${formatDate(sub.expiresAt)}` : 'Monthly renewal'}
-                </Text>
-              </View>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TouchableOpacity
-                  style={styles.rechargeSmallBtn}
-                  onPress={() => handleSelectPlan(plan1)}
-                  activeOpacity={0.75}
-                >
-                  <Text style={styles.rechargeSmallBtnText}>Top-up</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.managePrefBtn}
-                  onPress={() => Alert.alert('Plan Preferences', 'Your Type 1 preferences are locked to weekly family freshwater drops.')}
-                  activeOpacity={0.75}
-                >
-                  <Text style={styles.managePrefBtnText}>Manage</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          ) : (
-            <TouchableOpacity
-              style={[styles.upgradeTierBtn, { backgroundColor: '#0A1C33' }]}
-              onPress={() => handleSelectPlan(plan1)}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.upgradeTierBtnText}>
-                {hasActiveSub ? 'Switch to Type 1 — ₹2,000 / mo →' : 'Subscribe to Type 1 — ₹2,000 / mo →'}
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
-
-        {/* Tier Card 2: Type 2 — Premium Seafood Feast */}
-        <View style={[styles.tierCard, isPlan2Current ? styles.tierCardActive : styles.tierCardGold]}>
-          <View style={styles.tierTopBar}>
-            {isPlan2Current ? (
-              <View style={styles.currentPlanPill}>
-                <Text style={styles.currentPlanPillText}>CURRENT PLAN</Text>
-              </View>
-            ) : (
-              <View style={styles.chefGourmetPill}>
-                <Text style={styles.chefGourmetPillText}>CHEF & GOURMET</Text>
-              </View>
-            )}
-            {!isPlan2Current && <Text style={styles.recommendedText}>Recommended</Text>}
-            <Text style={styles.tierPriceText}>₹{parseFloat(plan2.price || 6000).toLocaleString('en-IN')} <Text style={styles.perMoText}>/ mo</Text></Text>
-          </View>
-
-          <View style={styles.tierTitleRow}>
-            <View style={[styles.tierIconBox, { backgroundColor: '#FEF3C7' }]}>
-              <Text style={styles.tierIconEmoji}>🎖</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.tierTitle}>{plan2.title || 'Type 2 — Premium Seafood Feast'}</Text>
-              <Text style={styles.tierDescription}>
-                Marine Pomfret, Tiger Prawns, Atlantic Salmon, Bhetki & Freshwater.
-              </Text>
-            </View>
-          </View>
-
-          {/* 4 Feature Bullets (2x2 Grid) */}
-          <View style={styles.featureGrid}>
-            <View style={styles.featureGridCol}>
-              <View style={styles.featureItemRow}>
-                <Text style={styles.featureCheck}>✓</Text>
-                <Text style={styles.featureItemText}>{plan2.weeklyQtyLimitKg || 3.0} Kg Weekly Quota</Text>
-              </View>
-              <View style={styles.featureItemRow}>
-                <Text style={styles.featureIcon}>🍱</Text>
-                <Text style={styles.featureItemText}>Complimentary Spices</Text>
-              </View>
-            </View>
-            <View style={styles.featureGridCol}>
-              <View style={styles.featureItemRow}>
-                <Text style={styles.featureIcon}>🚚</Text>
-                <Text style={styles.featureItemText}>Zero Surge Anytime</Text>
-              </View>
-              <View style={styles.featureItemRow}>
-                <Text style={styles.featureIcon}>💎</Text>
-                <Text style={styles.featureItemText}>VIP Priority Express</Text>
-              </View>
-            </View>
-          </View>
-
-          {isPlan2Current ? (
-            <>
-              <View style={styles.tierFooterDivider} />
-              <View style={styles.tierFooterRow}>
-                <View style={styles.renewsRow}>
-                  <Text style={styles.renewsIcon}>🔄</Text>
-                  <Text style={styles.renewsText}>
-                    {sub?.expiresAt ? `Renews ${formatDate(sub.expiresAt)}` : 'Monthly renewal'}
-                  </Text>
+        ) : (
+          <>
+            {/* Tier Card 1 */}
+            {plan1 && (
+              <View style={[styles.tierCard, isPlan1Current && styles.tierCardActive]}>
+                <View style={styles.tierTopBar}>
+                  {isPlan1Current ? (
+                    <View style={styles.currentPlanPill}>
+                      <Text style={styles.currentPlanPillText}>CURRENT PLAN</Text>
+                    </View>
+                  ) : (
+                    <View style={[styles.chefGourmetPill, { backgroundColor: '#E0F2FE' }]}>
+                      <Text style={[styles.chefGourmetPillText, { color: '#0369A1' }]}>STARTER & FAMILY</Text>
+                    </View>
+                  )}
+                  <Text style={styles.billedMonthlyText}>Billed {plan1.validityDays || 30}d</Text>
+                  <Text style={styles.tierPriceText}>₹{parseFloat(plan1.price || 0).toLocaleString('en-IN')} <Text style={styles.perMoText}>/ mo</Text></Text>
                 </View>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
+
+                <View style={styles.tierTitleRow}>
+                  <View style={styles.tierIconBox}>
+                    <Text style={styles.tierIconEmoji}>🐟</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.tierTitle}>{plan1.title}</Text>
+                    <Text style={styles.tierDescription}>
+                      ₹{parseFloat(plan1.creditAmount ?? plan1.price ?? 0).toLocaleString('en-IN')} store credit • {plan1.weeklyQtyLimitKg} kg weekly catch quota.
+                    </Text>
+                  </View>
+                </View>
+
+                {/* 4 Feature Bullets (2x2 Grid) */}
+                <View style={styles.featureGrid}>
+                  <View style={styles.featureGridCol}>
+                    <View style={styles.featureItemRow}>
+                      <Text style={styles.featureCheck}>✓</Text>
+                      <Text style={styles.featureItemText}>{plan1.weeklyQtyLimitKg} Kg Weekly Quota</Text>
+                    </View>
+                    <View style={styles.featureItemRow}>
+                      <Text style={styles.featureIcon}>⚓</Text>
+                      <Text style={styles.featureItemText}>Harbour Catch Priority</Text>
+                    </View>
+                  </View>
+                  <View style={styles.featureGridCol}>
+                    <View style={styles.featureItemRow}>
+                      <Text style={styles.featureBolt}>⚡</Text>
+                      <Text style={styles.featureItemText}>Online & Store Scan</Text>
+                    </View>
+                    <View style={styles.featureItemRow}>
+                      <Text style={styles.featureIcon}>💳</Text>
+                      <Text style={styles.featureItemText}>Additive Store Credit</Text>
+                    </View>
+                  </View>
+                </View>
+
+                <View style={styles.tierFooterDivider} />
+                {isPlan1Current ? (
+                  <View style={styles.tierFooterRow}>
+                    <View style={styles.renewsRow}>
+                      <Text style={styles.renewsIcon}>🔄</Text>
+                      <Text style={styles.renewsText}>
+                        {sub?.expiresAt ? `Expires ${formatDate(sub.expiresAt)}` : `${plan1.validityDays || 30}-day validity`}
+                      </Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <TouchableOpacity
+                        style={styles.rechargeSmallBtn}
+                        onPress={() => handleSelectPlan(plan1)}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={styles.rechargeSmallBtnText}>Top-up</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.managePrefBtn}
+                        onPress={() => {
+                          if (scrollViewRef.current) {
+                            scrollViewRef.current.scrollToEnd({ animated: true });
+                          }
+                        }}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={styles.managePrefBtnText}>Ledger</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ) : (
                   <TouchableOpacity
-                    style={styles.rechargeSmallBtn}
+                    style={[styles.upgradeTierBtn, { backgroundColor: '#0A1C33' }]}
+                    onPress={() => handleSelectPlan(plan1)}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.upgradeTierBtnText}>
+                      {hasActiveSub
+                        ? `Switch to ${plan1.title} — ₹${parseFloat(plan1.price || 0).toLocaleString('en-IN')} →`
+                        : `Subscribe — ₹${parseFloat(plan1.price || 0).toLocaleString('en-IN')} →`}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+
+            {/* Tier Card 2 */}
+            {plan2 && (
+              <View style={[styles.tierCard, isPlan2Current ? styles.tierCardActive : styles.tierCardGold]}>
+                <View style={styles.tierTopBar}>
+                  {isPlan2Current ? (
+                    <View style={styles.currentPlanPill}>
+                      <Text style={styles.currentPlanPillText}>CURRENT PLAN</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.chefGourmetPill}>
+                      <Text style={styles.chefGourmetPillText}>CHEF & GOURMET</Text>
+                    </View>
+                  )}
+                  {!isPlan2Current && <Text style={styles.recommendedText}>Recommended</Text>}
+                  <Text style={styles.tierPriceText}>₹{parseFloat(plan2.price || 0).toLocaleString('en-IN')} <Text style={styles.perMoText}>/ mo</Text></Text>
+                </View>
+
+                <View style={styles.tierTitleRow}>
+                  <View style={[styles.tierIconBox, { backgroundColor: '#FEF3C7' }]}>
+                    <Text style={styles.tierIconEmoji}>🎖</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.tierTitle}>{plan2.title}</Text>
+                    <Text style={styles.tierDescription}>
+                      ₹{parseFloat(plan2.creditAmount ?? plan2.price ?? 0).toLocaleString('en-IN')} store credit • {plan2.weeklyQtyLimitKg} kg weekly catch quota.
+                    </Text>
+                  </View>
+                </View>
+
+                {/* 4 Feature Bullets (2x2 Grid) */}
+                <View style={styles.featureGrid}>
+                  <View style={styles.featureGridCol}>
+                    <View style={styles.featureItemRow}>
+                      <Text style={styles.featureCheck}>✓</Text>
+                      <Text style={styles.featureItemText}>{plan2.weeklyQtyLimitKg} Kg Weekly Quota</Text>
+                    </View>
+                    <View style={styles.featureItemRow}>
+                      <Text style={styles.featureIcon}>🐟</Text>
+                      <Text style={styles.featureItemText}>Premium Marine & Fresh</Text>
+                    </View>
+                  </View>
+                  <View style={styles.featureGridCol}>
+                    <View style={styles.featureItemRow}>
+                      <Text style={styles.featureIcon}>⚡</Text>
+                      <Text style={styles.featureItemText}>Online & Store Scan</Text>
+                    </View>
+                    <View style={styles.featureItemRow}>
+                      <Text style={styles.featureIcon}>💳</Text>
+                      <Text style={styles.featureItemText}>Additive Store Credit</Text>
+                    </View>
+                  </View>
+                </View>
+
+                {isPlan2Current ? (
+                  <>
+                    <View style={styles.tierFooterDivider} />
+                    <View style={styles.tierFooterRow}>
+                      <View style={styles.renewsRow}>
+                        <Text style={styles.renewsIcon}>🔄</Text>
+                        <Text style={styles.renewsText}>
+                          {sub?.expiresAt ? `Expires ${formatDate(sub.expiresAt)}` : `${plan2.validityDays || 30}-day validity`}
+                        </Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <TouchableOpacity
+                          style={styles.rechargeSmallBtn}
+                          onPress={() => handleSelectPlan(plan2)}
+                          activeOpacity={0.75}
+                        >
+                          <Text style={styles.rechargeSmallBtnText}>Top-up</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.managePrefBtn}
+                          onPress={() => {
+                            if (scrollViewRef.current) {
+                              scrollViewRef.current.scrollToEnd({ animated: true });
+                            }
+                          }}
+                          activeOpacity={0.75}
+                        >
+                          <Text style={styles.managePrefBtnText}>Ledger</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  </>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.upgradeTierBtn}
                     onPress={() => handleSelectPlan(plan2)}
-                    activeOpacity={0.75}
+                    activeOpacity={0.85}
                   >
-                    <Text style={styles.rechargeSmallBtnText}>Top-up</Text>
+                    <Text style={styles.upgradeTierBtnText}>
+                      {hasActiveSub
+                        ? `Upgrade to ${plan2.title} — ₹${parseFloat(plan2.price || 0).toLocaleString('en-IN')} →`
+                        : `Subscribe — ₹${parseFloat(plan2.price || 0).toLocaleString('en-IN')} →`}
+                    </Text>
                   </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.managePrefBtn}
-                    onPress={() => Alert.alert('Plan Preferences', 'Your Type 2 preferences are locked to premium marine & freshwater drops.')}
-                    activeOpacity={0.75}
-                  >
-                    <Text style={styles.managePrefBtnText}>Manage</Text>
-                  </TouchableOpacity>
-                </View>
+                )}
               </View>
-            </>
-          ) : (
-            <TouchableOpacity
-              style={styles.upgradeTierBtn}
-              onPress={() => handleSelectPlan(plan2)}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.upgradeTierBtnText}>
-                {hasActiveSub ? 'Upgrade to Type 2  [₹4,000 diff] →' : 'Subscribe to Type 2 — ₹6,000 / mo →'}
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
+            )}
+          </>
+        )}
 
         {/* Section: Subscriber Privileges */}
         <View style={styles.privilegesHeaderRow}>
@@ -842,17 +906,37 @@ export default function SubscriptionScreen({ onNavigate }) {
             <Text style={styles.ledgerSectionTitle}>Consumption Ledger</Text>
           </View>
           <TouchableOpacity
-            onPress={() => Alert.alert('Download Statement', 'Downloading PDF statement for recent cycle...')}
+            onPress={handleShareStatement}
             activeOpacity={0.7}
           >
-            <Text style={styles.downloadPdfLink}>Download PDF</Text>
+            <Text style={styles.downloadPdfLink}>Share Statement</Text>
           </TouchableOpacity>
         </View>
 
         {/* Ledger Entries List */}
         <View style={styles.ledgerListCard}>
-          {ledgerEntries.length > 0 ? (
-            ledgerEntries.slice(0, 5).map((entry, idx) => {
+          {ledgerLoading && ledgerEntries.length === 0 ? (
+            <View style={{ paddingVertical: 24, alignItems: 'center' }}>
+              <ActivityIndicator size="small" color="#0284C7" />
+              <Text style={{ fontSize: 12, color: '#64748B', marginTop: 8 }}>
+                Loading credit & quota movements...
+              </Text>
+            </View>
+          ) : ledgerError ? (
+            <View style={{ paddingVertical: 20, alignItems: 'center' }}>
+              <Text style={{ fontSize: 12, color: '#DC2626', textAlign: 'center', marginBottom: 10 }}>
+                {ledgerError}
+              </Text>
+              <TouchableOpacity
+                style={styles.rechargeSmallBtn}
+                onPress={fetchLedger}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.rechargeSmallBtnText}>Retry</Text>
+              </TouchableOpacity>
+            </View>
+          ) : ledgerEntries.length > 0 ? (
+            ledgerEntries.slice(0, 10).map((entry, idx) => {
               const isCredit = entry.type === 'PURCHASE' || entry.type === 'CREDIT_REFUND' || entry.type === 'CREDIT_ADD' || Number(entry.amount) > 0;
               return (
                 <View key={entry.id || idx}>
@@ -877,59 +961,19 @@ export default function SubscriptionScreen({ onNavigate }) {
                       </Text>
                     </View>
                   </View>
-                  {idx < Math.min(ledgerEntries.length, 5) - 1 && <View style={styles.ledgerRowDivider} />}
+                  {idx < Math.min(ledgerEntries.length, 10) - 1 && <View style={styles.ledgerRowDivider} />}
                 </View>
               );
             })
           ) : (
-            <>
-              {/* Default entries matching Stitch Screenshot 4 */}
-              <View style={styles.ledgerRow}>
-                <View style={styles.ledgerIconBox}>
-                  <Text style={{ fontSize: 16 }}>🛍</Text>
-                </View>
-                <View style={styles.ledgerInfoCol}>
-                  <Text style={styles.ledgerItemTitle}>1.4 kg Rohu & Pomfret</Text>
-                  <Text style={styles.ledgerItemSubtitle}>14 Oct • Order #PF-9481</Text>
-                </View>
-                <View style={styles.ledgerAmountCol}>
-                  <Text style={[styles.ledgerAmountVal, { color: '#DC2626' }]}>-1.4 kg</Text>
-                  <Text style={styles.ledgerSubtag}>Quota Claim</Text>
-                </View>
-              </View>
-
-              <View style={styles.ledgerRowDivider} />
-
-              <View style={styles.ledgerRow}>
-                <View style={styles.ledgerIconBox}>
-                  <Text style={{ fontSize: 16 }}>👛</Text>
-                </View>
-                <View style={styles.ledgerInfoCol}>
-                  <Text style={styles.ledgerItemTitle}>Monthly Plan Recharge</Text>
-                  <Text style={styles.ledgerItemSubtitle}>07 Oct • NetBanking (Success)</Text>
-                </View>
-                <View style={styles.ledgerAmountCol}>
-                  <Text style={[styles.ledgerAmountVal, { color: '#16A34A' }]}>+₹2,000.00</Text>
-                  <Text style={styles.ledgerSubtag}>Processed</Text>
-                </View>
-              </View>
-
-              <View style={styles.ledgerRowDivider} />
-
-              <View style={styles.ledgerRow}>
-                <View style={styles.ledgerIconBox}>
-                  <Text style={{ fontSize: 16 }}>📅</Text>
-                </View>
-                <View style={styles.ledgerInfoCol}>
-                  <Text style={styles.ledgerItemTitle}>Weekly Quota Refresh</Text>
-                  <Text style={styles.ledgerItemSubtitle}>01 Oct • Cycle reset</Text>
-                </View>
-                <View style={styles.ledgerAmountCol}>
-                  <Text style={[styles.ledgerAmountVal, { color: '#0A1C33' }]}>+2.0 kg</Text>
-                  <Text style={styles.ledgerSubtag}>Full reset</Text>
-                </View>
-              </View>
-            </>
+            <View style={{ paddingVertical: 24, alignItems: 'center' }}>
+              <Text style={{ fontSize: 13, fontWeight: '700', color: '#0A1C33', marginBottom: 4 }}>
+                No credit or quota movements yet
+              </Text>
+              <Text style={{ fontSize: 11, color: '#64748B', textAlign: 'center' }}>
+                Subscription purchases, weekly catch claims, and store bill redemptions will appear here.
+              </Text>
+            </View>
           )}
         </View>
       </ScrollView>
@@ -1106,7 +1150,10 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   backButton: {
-    padding: 4,
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   backButtonArrow: {
     fontSize: 22,

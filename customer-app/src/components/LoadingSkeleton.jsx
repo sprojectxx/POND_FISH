@@ -51,7 +51,7 @@ const styles = StyleSheet.create({
   },
   imagePlaceholder: {
     height: 140,
-    backgroundColor: colors.bgSurface,
+    backgroundColor: '#E2E8F0',
   },
   content: {
     padding: 14,
@@ -60,19 +60,19 @@ const styles = StyleSheet.create({
   titleLine: {
     width: '65%',
     height: 16,
-    backgroundColor: colors.bgSurface,
+    backgroundColor: '#E2E8F0',
     borderRadius: 4,
   },
   subtitleLine: {
     width: '45%',
     height: 12,
-    backgroundColor: colors.bgSurface,
+    backgroundColor: '#E2E8F0',
     borderRadius: 4,
   },
   badgeLine: {
     width: '35%',
     height: 18,
-    backgroundColor: colors.bgSurface,
+    backgroundColor: '#E2E8F0',
     borderRadius: 6,
   },
   footerRow: {
@@ -84,13 +84,13 @@ const styles = StyleSheet.create({
   priceLine: {
     width: '30%',
     height: 18,
-    backgroundColor: colors.bgSurface,
+    backgroundColor: '#E2E8F0',
     borderRadius: 4,
   },
   buttonPlaceholder: {
     width: '30%',
     height: 32,
-    backgroundColor: colors.bgSurface,
+    backgroundColor: '#E2E8F0',
     borderRadius: 8,
   },
 });

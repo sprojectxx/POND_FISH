@@ -9,27 +9,41 @@ import { View, Text, StyleSheet } from 'react-native';
 import { colors } from '../theme/colors';
 
 export default function FreshnessBadge({ freshness, style }) {
-  const state = freshness?.state || 'GREEN';
-  const label = freshness?.label || 'Fresh Catch';
+  if (!freshness || (!freshness.state && !freshness.label)) {
+    return null;
+  }
 
+  const state = freshness.state || 'UNKNOWN';
+  let label = freshness.label;
   let badgeColor = colors.freshGreen;
-  let badgeBg = 'rgba(22, 163, 74, 0.15)';
+  let badgeBg = 'rgba(22, 163, 74, 0.14)';
   let dotColor = colors.freshGreen;
 
   if (state === 'GREY') {
+    label = label || '24–48h Standard Freshness';
     badgeColor = colors.freshGrey;
     badgeBg = 'rgba(100, 116, 139, 0.15)';
     dotColor = colors.freshGrey;
   } else if (state === 'RED') {
+    label = label || '48h+ Markdown';
     badgeColor = colors.freshRed;
-    badgeBg = 'rgba(220, 38, 38, 0.15)';
+    badgeBg = 'rgba(220, 38, 38, 0.14)';
     dotColor = colors.freshRed;
+  } else if (state === 'GREEN') {
+    label = label || '0–24h Fresh Catch';
+  } else {
+    label = label || 'Fresh Arrival';
+    badgeColor = '#0369A1';
+    badgeBg = 'rgba(2, 132, 199, 0.12)';
+    dotColor = '#0284C7';
   }
 
   return (
     <View style={[styles.badge, { backgroundColor: badgeBg }, style]}>
       <View style={[styles.dot, { backgroundColor: dotColor }]} />
-      <Text style={[styles.text, { color: badgeColor }]}>{label}</Text>
+      <Text style={[styles.text, { color: badgeColor }]} numberOfLines={1}>
+        {label}
+      </Text>
     </View>
   );
 }

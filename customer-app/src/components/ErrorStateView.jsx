@@ -21,7 +21,13 @@ export default function ErrorStateView({
       <Text style={styles.title}>{title}</Text>
       <Text style={styles.message}>{message}</Text>
       {Boolean(onRetry) && (
-        <TouchableOpacity style={styles.retryButton} onPress={onRetry} activeOpacity={0.8}>
+        <TouchableOpacity
+          style={styles.retryButton}
+          onPress={onRetry}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Try Again"
+        >
           <Text style={styles.retryButtonText}>Try Again</Text>
         </TouchableOpacity>
       )}
@@ -65,16 +71,17 @@ const styles = StyleSheet.create({
     maxWidth: 280,
   },
   retryButton: {
-    backgroundColor: colors.bgSurface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 22,
-    paddingVertical: 10,
+    backgroundColor: colors.primary,
+    minHeight: 44,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
     borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   retryButtonText: {
-    color: colors.accent,
-    fontSize: 13,
+    color: '#FFFFFF',
+    fontSize: 14,
     fontWeight: '700',
   },
 });

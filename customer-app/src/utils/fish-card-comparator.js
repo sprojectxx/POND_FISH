@@ -24,14 +24,22 @@ function areFishCardPropsEqual(prevProps, nextProps) {
   return (
     prevItem.id === nextItem.id &&
     prevItem.name === nextItem.name &&
+    prevItem.teluguName === nextItem.teluguName &&
+    prevItem.regionalName === nextItem.regionalName &&
     prevItem.imageUrl === nextItem.imageUrl &&
     prevItem.unitPrice === nextItem.unitPrice &&
     prevItem.physicalAvailable === nextItem.physicalAvailable &&
     prevItem.onlineBookable === nextItem.onlineBookable &&
     prevItem.categoryName === nextItem.categoryName &&
     prevItem.ratingCount === nextItem.ratingCount &&
+    prevItem.freshness?.state === nextItem.freshness?.state &&
+    prevItem.freshness?.label === nextItem.freshness?.label &&
+    prevItem.pricing?.basePrice === nextItem.pricing?.basePrice &&
     prevItem.pricing?.effectivePrice === nextItem.pricing?.effectivePrice &&
-    prevItem.pricing?.hasDiscount === nextItem.pricing?.hasDiscount
+    prevItem.pricing?.hasDiscount === nextItem.pricing?.hasDiscount &&
+    prevItem.pricing?.discount?.percent === nextItem.pricing?.discount?.percent &&
+    prevItem.pricing?.discount?.flatAmount === nextItem.pricing?.discount?.flatAmount &&
+    prevItem.pricing?.discount?.value === nextItem.pricing?.discount?.value
   );
 }
 

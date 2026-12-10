@@ -1,11 +1,11 @@
 /**
- * PondFish Customer Checkout & Reservation Screen (CP-06)
- * Traceability: PondFish Page-by-Page UI Specification (Sections 34-44) & Core Engines Spec (Section 13, 14)
- * Server-authoritative checkout calculation, subscription credit display,
- * inventory verification, and payment gateway boundary.
+ * PondFish Customer Checkout & Counter Pickup Reservation Screen (CP-06)
+ * Traceability: PondFish Page-by-Page UI Specification & Core Engines Spec (Sections 13, 14)
+ * Server-authoritative checkout preview, genuine subscription credit/quota application,
+ * inventory validation, and Razorpay checkout aligned 1:1 with backend `finalPayableAmount`.
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -17,34 +17,59 @@ import {
   StatusBar,
   Platform,
 } from 'react-native';
-import { colors } from '../theme/colors';
 import { api } from '../services/api';
+import { Support } from '../theme/tokens';
+import OptimizedFishImage from '../components/OptimizedFishImage';
 import RazorpayCheckout from 'react-native-razorpay';
 
-export default function CheckoutScreen({ onNavigate, onCartUpdated }) {
+export default function CheckoutScreen({ routeParams = {}, onNavigate, onCartUpdated }) {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState(null);
-  const [acknowledged, setAcknowledged] = useState(true);
-  const [masalaAdded, setMasalaAdded] = useState(false);
-  const [deliveryInstruction, setDeliveryInstruction] = useState('LEAVE_AT_DOOR');
   const [showBreakdown, setShowBreakdown] = useState(false);
 
+  const isMountedRef = useRef(true);
+  const requestSeqRef = useRef(0);
+  const abortControllerRef = useRef(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+    };
+  }, []);
+
   const fetchPreview = useCallback(async () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    abortControllerRef.current = controller;
+
+    const currentSeq = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
+
     try {
-      const res = await api.getCheckoutPreview();
-      setPreview(res.data);
+      const res = await api.getCheckoutPreview({ signal: controller?.signal });
+      if (!isMountedRef.current || currentSeq !== requestSeqRef.current) return;
+      setPreview(res?.data || null);
     } catch (err) {
-      if (err.code === 'EMPTY_CART') {
+      if (!isMountedRef.current || currentSeq !== requestSeqRef.current) return;
+      if (err?.code === 'API_ABORTED') return;
+      if (err?.code === 'EMPTY_CART') {
         setError('EMPTY_CART');
       } else {
         setError(err.message || 'Unable to prepare checkout at this time.');
       }
     } finally {
-      setLoading(false);
+      if (isMountedRef.current && currentSeq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -53,10 +78,9 @@ export default function CheckoutScreen({ onNavigate, onCartUpdated }) {
   }, [fetchPreview]);
 
   async function handleConfirmBooking() {
-    if (!preview) return;
+    if (!preview || submitting) return;
 
-    // Check inventory availability
-    if (!preview.inventory.isAvailable) {
+    if (!preview.inventory?.isAvailable) {
       Alert.alert(
         'Stock Unavailable',
         'One or more items in your cart exceed currently available inventory. Please adjust quantities in your cart.'
@@ -64,15 +88,15 @@ export default function CheckoutScreen({ onNavigate, onCartUpdated }) {
       return;
     }
 
-    const paymentRequired = preview.summary.finalPayableAmount > 0;
+    const finalPayableAmount = Number(preview.summary?.finalPayableAmount ?? 0);
+    const paymentRequired = finalPayableAmount > 0;
 
-    // If payment required and gateway not configured: transparently explain boundary
-    if (paymentRequired && !preview.paymentGateway.configured) {
+    if (paymentRequired && !preview.paymentGateway?.configured) {
       Alert.alert(
         'Payment Gateway Unavailable',
-        `An online payment of ₹${preview.summary.finalPayableAmount} is required, but genuine Razorpay credentials are not configured in this environment. Fake payment verification is strictly prohibited.`,
+        `An online payment of ₹${finalPayableAmount.toFixed(2)} is required, but online payment credentials are not configured on this server.`,
         [
-          { text: 'Back to Cart', onPress: () => onNavigate('CART') },
+          { text: 'Back to Cart', onPress: () => onNavigate && onNavigate('CART') },
           { text: 'OK', style: 'cancel' },
         ]
       );
@@ -84,39 +108,48 @@ export default function CheckoutScreen({ onNavigate, onCartUpdated }) {
       let paymentVerification = null;
 
       if (paymentRequired) {
-        // Create authoritative Razorpay order on backend
         const orderRes = await api.createRazorpayOrder();
-        if (!orderRes.success || !orderRes.data?.orderId) {
-          Alert.alert('Payment Initialization Failed', orderRes.error?.message || 'Could not initiate Razorpay order.');
+        if (!isMountedRef.current) return;
+
+        if (!orderRes?.success || !orderRes.data?.orderId) {
+          Alert.alert(
+            'Payment Initialization Failed',
+            orderRes?.error?.message || 'Could not initiate Razorpay order.'
+          );
           setSubmitting(false);
           return;
         }
 
         const orderData = orderRes.data;
         const razorpayOptions = {
-          description: 'PondFish Booking Checkout',
+          description: 'PondFish Store Pickup Reservation',
           image: 'https://pondfish.in/favicon.ico',
           currency: orderData.currency || 'INR',
           key: orderData.keyId,
-          amount: orderData.amount, // in paise
+          amount: orderData.amount,
           name: 'PondFish',
           order_id: orderData.orderId,
-          theme: { color: colors.accent || '#007A78' },
+          theme: { color: '#1E56A0' },
         };
 
         let razorpayResponse;
         try {
           razorpayResponse = await RazorpayCheckout.open(razorpayOptions);
         } catch (payErr) {
-          const isCancelled = payErr?.code === 0 ||
+          if (!isMountedRef.current) return;
+          const isCancelled =
+            payErr?.code === 0 ||
             (typeof payErr?.description === 'string' &&
               (payErr.description.toLowerCase().includes('cancelled') ||
-               payErr.description.toLowerCase().includes('canceled')));
+                payErr.description.toLowerCase().includes('canceled')));
 
           if (isCancelled) {
             Alert.alert('Payment Cancelled', 'Payment was cancelled. Your booking has not been confirmed.');
           } else {
-            Alert.alert('Payment Failed', payErr?.description || payErr?.message || 'Payment processing failed. Please try again.');
+            Alert.alert(
+              'Payment Failed',
+              payErr?.description || payErr?.message || 'Payment processing failed. Please try again.'
+            );
           }
           setSubmitting(false);
           return;
@@ -132,20 +165,24 @@ export default function CheckoutScreen({ onNavigate, onCartUpdated }) {
         };
       }
 
-      // Execute booking creation (fully covered by subscription or verified payment)
       const res = await api.createBooking(paymentVerification);
+      if (!isMountedRef.current) return;
 
       if (onCartUpdated) {
-        onCartUpdated({ items: [], summary: { totalItems: 0, totalQuantity: 0, totalAmount: 0 } });
+        onCartUpdated({
+          items: [],
+          summary: { totalItems: 0, totalQuantity: 0, totalAmount: 0, isAllBookable: true },
+        });
       }
 
-      onNavigate('BOOKING_CONFIRMATION', { booking: res.data });
+      onNavigate && onNavigate('BOOKING_CONFIRMATION', { booking: res.data, returnTo: 'BOOKING_HISTORY' });
     } catch (err) {
+      if (!isMountedRef.current) return;
       if (err.code === 'INSUFFICIENT_INVENTORY') {
         Alert.alert(
           'Inventory Changed',
           'Stock changed while you were checking out. The requested quantity is no longer available.',
-          [{ text: 'Return to Cart', onPress: () => onNavigate('CART') }]
+          [{ text: 'Return to Cart', onPress: () => onNavigate && onNavigate('CART') }]
         );
       } else if (err.code === 'PAYMENT_GATEWAY_NOT_CONFIGURED') {
         Alert.alert('Payment Unavailable', err.message);
@@ -153,14 +190,23 @@ export default function CheckoutScreen({ onNavigate, onCartUpdated }) {
         Alert.alert('Booking Notice', err.message || 'Unable to finalize booking.');
       }
     } finally {
-      setSubmitting(false);
+      if (isMountedRef.current) {
+        setSubmitting(false);
+      }
     }
   }
+
+  const goBack = () => {
+    const target =
+      routeParams?.returnTo && routeParams.returnTo !== 'CHECKOUT' ? routeParams.returnTo : 'CART';
+    if (onNavigate) onNavigate(target);
+  };
 
   if (loading) {
     return (
       <View style={[styles.container, styles.center]}>
-        <ActivityIndicator size="large" color="#0284C7" />
+        <StatusBar barStyle="dark-content" backgroundColor="#F8FAFE" />
+        <ActivityIndicator size="large" color="#1E56A0" />
         <Text style={styles.loadingText}>Calculating authoritative checkout...</Text>
       </View>
     );
@@ -169,21 +215,23 @@ export default function CheckoutScreen({ onNavigate, onCartUpdated }) {
   if (error === 'EMPTY_CART') {
     return (
       <View style={[styles.container, styles.center]}>
+        <StatusBar barStyle="dark-content" backgroundColor="#F8FAFE" />
         <Text style={styles.emptyEmoji}>🛒</Text>
         <Text style={styles.emptyTitle}>Your cart is empty</Text>
-        <Text style={styles.emptySub}>Add fresh fish from the marketplace to proceed to checkout.</Text>
-        <TouchableOpacity style={styles.primaryBtn} onPress={() => onNavigate('HOME')}>
+        <Text style={styles.emptySub}>Add fresh fish from the catalogue to proceed to checkout.</Text>
+        <TouchableOpacity style={styles.primaryBtn} onPress={() => onNavigate && onNavigate('HOME')}>
           <Text style={styles.primaryBtnText}>Browse Today’s Catch</Text>
         </TouchableOpacity>
       </View>
     );
   }
 
-  if (error) {
+  if (error || !preview) {
     return (
       <View style={[styles.container, styles.center]}>
+        <StatusBar barStyle="dark-content" backgroundColor="#F8FAFE" />
         <Text style={styles.errorTitle}>Checkout Error</Text>
-        <Text style={styles.errorSub}>{error}</Text>
+        <Text style={styles.errorSub}>{error || 'Unable to load checkout summary.'}</Text>
         <TouchableOpacity style={styles.primaryBtn} onPress={fetchPreview}>
           <Text style={styles.primaryBtnText}>Retry Checkout</Text>
         </TouchableOpacity>
@@ -191,20 +239,42 @@ export default function CheckoutScreen({ onNavigate, onCartUpdated }) {
     );
   }
 
-  const { items = [], summary = {}, subscription = {}, inventory = {}, paymentGateway = {} } = preview || {};
-  const paymentRequired = summary.finalPayableAmount > 0;
-  const totalPayable = masalaAdded
-    ? (parseFloat(summary.finalPayableAmount || 0) + 39).toFixed(2)
-    : parseFloat(summary.finalPayableAmount || 0).toFixed(2);
+  const { items = [], summary = {}, subscription = {}, store = null } = preview;
+  const finalPayableAmount = Number(summary.finalPayableAmount ?? 0);
+  const paymentRequired = finalPayableAmount > 0;
+  const totalPayableText = finalPayableAmount.toFixed(2);
 
-  const coveredItems = items.filter((i) => (i.subscriptionCoveredKg || 0) > 0);
-  const totalCoveredKg = summary.subscriptionCoveredKg ?? coveredItems.reduce((acc, i) => acc + (i.subscriptionCoveredKg || 0), 0);
-  const subCreditUsed = parseFloat(summary.subscriptionCreditUsed || 0);
-  const extraKg = summary.extraQuantityKg ?? items.reduce((acc, i) => acc + (i.extraQuantityKg || 0), 0);
-  const extraPayable = parseFloat(summary.basePayableAmount || 0);
+  const coveredItems = items.filter((i) => Number(i.subscriptionCoveredKg ?? 0) > 0);
+  const totalCoveredKg = Number(
+    summary.subscriptionCoveredKg ??
+      coveredItems.reduce((acc, i) => acc + Number(i.subscriptionCoveredKg ?? 0), 0)
+  );
+  const subCreditUsed = Number(summary.subscriptionCreditUsed ?? 0);
+  const extraKg = Number(
+    summary.extraQuantityKg ??
+      items.reduce((acc, i) => acc + Number(i.extraQuantityKg ?? 0), 0)
+  );
+  const basePayable = Number(summary.basePayableAmount ?? 0);
 
-  const quotaSavings = coveredItems.reduce((acc, i) => acc + ((i.subscriptionCoveredKg || 0) * (i.effectivePrice || i.unitPrice || 0)), 0) || subCreditUsed;
+  const quotaSavings = coveredItems.reduce(
+    (acc, i) =>
+      acc + Number(i.subscriptionCoveredKg ?? 0) * Number(i.effectivePrice ?? i.unitPrice ?? 0),
+    0
+  );
   const totalSavings = quotaSavings + subCreditUsed;
+
+  const remainingWeeklyKg = Number(subscription.remainingWeeklyKg ?? 0);
+  const weeklyLimitKg = Number(subscription.weeklyLimitKg ?? 0);
+  const weeklyPercent =
+    weeklyLimitKg > 0 ? Math.min(100, Math.max(0, (remainingWeeklyKg / weeklyLimitKg) * 100)) : 0;
+
+  const gatewayFee = Number(summary.gatewayFee ?? 0);
+  const feeGst = Number(summary.feeGst ?? 0);
+  const totalFee = Number(summary.totalFee ?? gatewayFee + feeGst);
+
+  const remainingCreditBalance = Number(
+    subscription.remainingCreditBalance ?? subscription.creditBalance ?? 0
+  );
 
   return (
     <View style={styles.container}>
@@ -212,7 +282,12 @@ export default function CheckoutScreen({ onNavigate, onCartUpdated }) {
 
       {/* Screen App Bar */}
       <View style={styles.appBar}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => onNavigate && onNavigate('CART')}>
+        <TouchableOpacity
+          style={styles.backBtn}
+          onPress={goBack}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
           <Text style={styles.backBtnText}>←</Text>
         </TouchableOpacity>
         <View style={styles.appBarCenter}>
@@ -221,13 +296,22 @@ export default function CheckoutScreen({ onNavigate, onCartUpdated }) {
         <View style={styles.appBarRight}>
           <TouchableOpacity
             style={styles.helpBtn}
-            onPress={() => Alert.alert('PondFish Care', 'Seafood concierge available 24x7 via WhatsApp (+91 98765 43210).')}
+            accessibilityRole="button"
+            accessibilityLabel="Customer support"
+            onPress={() =>
+              Alert.alert(
+                'PondFish Care',
+                `Support available via WhatsApp (${Support.whatsappDisplay}).`
+              )
+            }
           >
             <Text style={styles.helpBtnText}>?</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.avatarBtn}
-            onPress={() => onNavigate && onNavigate('PROFILE')}
+            accessibilityRole="button"
+            accessibilityLabel="View profile"
+            onPress={() => onNavigate && onNavigate('PROFILE', { returnTo: 'CHECKOUT' })}
           >
             <Text style={styles.avatarBtnText}>👤</Text>
           </TouchableOpacity>
@@ -235,358 +319,295 @@ export default function CheckoutScreen({ onNavigate, onCartUpdated }) {
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {/* Banner 1: Arriving In & Address */}
-        <View style={styles.arrivingCard}>
-          <View style={styles.arrivingIconCircle}>
-            <Text style={styles.arrivingBoltIcon}>⚡</Text>
-          </View>
-          <View style={styles.arrivingDetails}>
-            <View style={styles.arrivingTitleRow}>
-              <Text style={styles.arrivingTitle}>Arriving in 8 mins</Text>
-              <View style={styles.superfastPill}>
-                <Text style={styles.superfastPillText}>SUPERFAST</Text>
+        {/* Factual Store Counter Pickup Banner */}
+        <View style={styles.pickupCard}>
+          <View style={styles.pickupDetails}>
+            <View style={styles.pickupTitleRow}>
+              <Text style={styles.pickupTitle}>
+                {store?.name || 'Counter Pickup Reservation'}
+              </Text>
+              <View style={styles.pickupBadge}>
+                <Text style={styles.pickupBadgeText}>STORE PICKUP</Text>
               </View>
             </View>
-            <Text style={styles.arrivingAddress} numberOfLines={1}>
-              Delivering to Home • Flat 302, Madhapur, Hyd
+            <Text style={styles.pickupSubtitle}>
+              {store?.address ||
+                'Stock reserved for 48 hours • Dressed fresh at counter when your QR pass is scanned'}
             </Text>
           </View>
-          <TouchableOpacity
-            onPress={() => Alert.alert('Delivery Address', 'Current delivery route locked to Madhapur Hub.')}
-          >
-            <Text style={styles.changeAddressLink}>CHANGE</Text>
-          </TouchableOpacity>
         </View>
 
-        {/* Banner 2: Savings Celebration */}
+        {/* Subscription Savings Banner */}
         {(totalSavings > 0 || subscription.active) && (
           <View style={styles.savingsBanner}>
-            <Text style={styles.savingsCheckmark}>✔</Text>
+            <Text style={styles.savingsCheckmark}>✓</Text>
             <Text style={styles.savingsText}>
-              🎉 You saved ₹{totalSavings > 0 ? totalSavings.toFixed(2) : '0.00'} with your {subscription.planTitle || 'Gold'} Subscription on this order
+              You saved ₹{totalSavings.toFixed(2)} with your{' '}
+              {subscription.planTitle || 'Subscription'} on this reservation
             </Text>
           </View>
         )}
 
-        {/* Section: Cart Catch & Cuts */}
         <View style={styles.sectionTitleRow}>
-          <Text style={styles.sectionTitle}>Cart Catch & Cuts ({items.length})</Text>
-          <Text style={styles.coldChainTag}>PRISTINE COLD-CHAIN GUARANTEED</Text>
+          <Text style={styles.sectionTitle}>Reserved Items ({items.length})</Text>
+          <Text style={styles.coldChainTag}>COLD-CHAIN COUNTER PACKING</Text>
         </View>
 
         {/* Items List */}
         {items.map((item, idx) => {
-          const isCovered = Boolean(subscription.active && item.isSubscriptionEligible && item.subscriptionCoveredKg > 0);
-          const weightGrams = Math.round((item.quantityKg || 1) * 1000);
+          const itemKg = Number(item.quantityKg ?? item.quantity ?? 0);
+          const itemCoveredKg = Number(item.subscriptionCoveredKg ?? 0);
+          const itemExtraKg = Number(item.extraQuantityKg ?? Math.max(0, itemKg - itemCoveredKg));
+          const isCovered = Boolean(
+            subscription.active && item.isSubscriptionEligible && itemCoveredKg > 0
+          );
+          const isFullyCovered = isCovered && itemExtraKg <= 0;
+          const weightGrams = Math.round(itemKg * 1000);
+          const lineSubtotal = Number(item.subtotal ?? 0);
+          const itemPayable = Number(
+            item.extraAmountPayable ?? (isFullyCovered ? 0 : lineSubtotal)
+          );
+          const rawLineTotal = Number(item.unitPrice ?? 0) * itemKg;
 
           return (
             <View key={item.fishId || idx} style={styles.cartItemCard}>
-              {/* Item Thumbnail */}
               <View style={styles.itemThumbBox}>
-                <View style={styles.itemThumbPlaceholder}>
-                  <Text style={{ fontSize: 28 }}>🐟</Text>
-                </View>
+                <OptimizedFishImage
+                  uri={item.imageUrl}
+                  style={styles.itemThumbImg}
+                  resizeMode="cover"
+                />
                 <View style={styles.weightTagPill}>
                   <Text style={styles.weightTagText}>{weightGrams}g</Text>
                 </View>
               </View>
 
-              {/* Item Info */}
               <View style={styles.itemInfoCol}>
                 <View style={styles.itemBadgeRow}>
                   {isCovered ? (
                     <View style={styles.coveredBadge}>
-                      <Text style={styles.coveredBadgeIcon}>✪</Text>
-                      <Text style={styles.coveredBadgeText}>Covered by Gold Subscription</Text>
+                      <Text style={styles.coveredBadgeText}>
+                        {isFullyCovered ? 'Covered by Plan' : `${itemCoveredKg} kg Quota Covered`}
+                      </Text>
                     </View>
                   ) : (
                     <View style={styles.extraBadge}>
-                      <Text style={styles.extraBadgeText}>Extra Non-Quota Purchase</Text>
+                      <Text style={styles.extraBadgeText}>Standard Item</Text>
                     </View>
                   )}
-                  <Text style={styles.itemNetWeightText}>{item.quantityKg} kg</Text>
+                  <Text style={styles.itemNetWeightText}>{itemKg} kg</Text>
                 </View>
 
-                <Text style={styles.itemTitleText} numberOfLines={1}>{item.name}</Text>
+                <Text style={styles.itemTitleText} numberOfLines={1}>
+                  {item.name}
+                </Text>
                 <Text style={styles.itemSubDetailText} numberOfLines={1}>
-                  Net Wt: {weightGrams}g • Cleaned, Descaled, Chilled at 2°C
+                  Net Wt: {weightGrams}g • Dressed fresh at pickup
                 </Text>
 
-                {/* Price & Action Row */}
                 <View style={styles.itemPriceActionRow}>
                   <View style={styles.priceRowLeft}>
                     {isCovered ? (
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={styles.itemFinalPriceZero}>₹0</Text>
-                        <Text style={styles.itemStrikethroughPrice}>₹{item.subtotal}</Text>
+                        <Text style={isFullyCovered ? styles.itemFinalPriceZero : styles.itemFinalPrice}>
+                          ₹{itemPayable.toFixed(2)}
+                        </Text>
+                        {lineSubtotal > itemPayable && (
+                          <Text style={styles.itemStrikethroughPrice}>₹{lineSubtotal.toFixed(2)}</Text>
+                        )}
                         <View style={styles.quotaDeductPill}>
-                          <Text style={styles.quotaDeductPillText}>Quota Deduct</Text>
+                          <Text style={styles.quotaDeductPillText}>
+                            {isFullyCovered ? 'Quota Used' : 'Partial Quota'}
+                          </Text>
                         </View>
                       </View>
                     ) : (
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={styles.itemFinalPrice}>₹{item.subtotal}</Text>
-                        <Text style={styles.itemStrikethroughPrice}>₹{Math.round(item.subtotal * 1.2)}</Text>
+                        <Text style={styles.itemFinalPrice}>₹{lineSubtotal.toFixed(2)}</Text>
+                        {Boolean(item.hasDiscount && rawLineTotal > lineSubtotal) && (
+                          <Text style={styles.itemStrikethroughPrice}>₹{rawLineTotal.toFixed(2)}</Text>
+                        )}
                       </View>
                     )}
                   </View>
 
-                  {isCovered ? (
-                    <View style={styles.planItemPill}>
-                      <Text style={styles.planItemLock}>🔒</Text>
-                      <Text style={styles.planItemText}>PLAN ITEM</Text>
-                    </View>
-                  ) : (
-                    <View style={styles.stepperCapsule}>
-                      <TouchableOpacity style={styles.stepperBtn} onPress={() => onNavigate('CART')}>
-                        <Text style={styles.stepperBtnText}>−</Text>
-                      </TouchableOpacity>
-                      <Text style={styles.stepperValueText}>{item.quantityKg}</Text>
-                      <TouchableOpacity style={styles.stepperBtn} onPress={() => onNavigate('CART')}>
-                        <Text style={styles.stepperBtnText}>+</Text>
-                      </TouchableOpacity>
-                    </View>
-                  )}
+                  <TouchableOpacity
+                    style={styles.editCartChip}
+                    onPress={() => onNavigate && onNavigate('CART')}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.editCartChipText}>Edit</Text>
+                  </TouchableOpacity>
                 </View>
               </View>
             </View>
           );
         })}
 
-        {/* Cross-sell Banner: Artisanal Masala */}
-        <View style={styles.crossSellCard}>
-          <View style={styles.crossSellIconBox}>
-            <Text style={{ fontSize: 18 }}>🛒</Text>
-          </View>
-          <View style={styles.crossSellDetails}>
-            <Text style={styles.crossSellTitle}>Artisanal Fish Masala Paste</Text>
-            <Text style={styles.crossSellSub}>Stone-ground, single-use 50g sachet • ₹39</Text>
-          </View>
-          <TouchableOpacity
-            style={[styles.addMasalaBtn, masalaAdded && styles.addMasalaBtnActive]}
-            onPress={() => setMasalaAdded(!masalaAdded)}
-            activeOpacity={0.8}
-          >
-            <Text style={[styles.addMasalaBtnText, masalaAdded && styles.addMasalaBtnTextActive]}>
-              {masalaAdded ? 'ADDED ✓' : '+ ADD'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Card: Gold Plan Ledger Breakdown */}
+        {/* Subscription Ledger Breakdown */}
         {subscription.active && (
           <View style={styles.ledgerBreakdownCard}>
             <View style={styles.ledgerBreakdownHeader}>
-              <View style={styles.ledgerHeaderTitleRow}>
-                <Text style={styles.ledgerCardIcon}>💳</Text>
-                <Text style={styles.ledgerCardTitle}>Gold Plan Ledger Breakdown</Text>
-              </View>
+              <Text style={styles.ledgerCardTitle}>
+                {subscription.planTitle || 'Subscription'} Quota & Credit
+              </Text>
               <View style={styles.activeMemberBadge}>
-                <Text style={styles.activeMemberBadgeText}>ACTIVE MEMBER</Text>
+                <Text style={styles.activeMemberBadgeText}>ACTIVE</Text>
               </View>
             </View>
 
-            {/* Quota bar */}
             <View style={styles.ledgerQuotaRow}>
-              <Text style={styles.ledgerQuotaLabel}>Weekly Quota Available</Text>
+              <Text style={styles.ledgerQuotaLabel}>Weekly Quota Remaining</Text>
               <Text style={styles.ledgerQuotaVal}>
-                {subscription.remainingWeeklyKg || 0.6} kg / {subscription.weeklyLimitKg || 2.0} kg remaining
+                {remainingWeeklyKg.toFixed(2)} kg / {weeklyLimitKg.toFixed(2)} kg
               </Text>
             </View>
             <View style={styles.ledgerBarTrack}>
-              <View
-                style={[
-                  styles.ledgerBarFill,
-                  {
-                    width: `${Math.min(
-                      100,
-                      subscription.weeklyLimitKg > 0
-                        ? ((subscription.remainingWeeklyKg || 0.6) / subscription.weeklyLimitKg) * 100
-                        : 30
-                    )}%`,
-                  },
-                ]}
-              />
+              <View style={[styles.ledgerBarFill, { width: `${weeklyPercent}%` }]} />
             </View>
 
-            {/* Ledger lines */}
             {coveredItems.length > 0 ? (
-              coveredItems.map((cItem, cIdx) => (
-                <View key={`cov-${cItem.fishId || cIdx}`} style={styles.ledgerLineRow}>
-                  <Text style={styles.ledgerLineLabel}>
-                    ✓ Subscribed Fish ({cItem.name}): {cItem.subscriptionCoveredKg} kg covered
-                  </Text>
-                  <Text style={styles.ledgerLineSavings}>
-                    Saved ₹{((cItem.subscriptionCoveredKg || 0) * (cItem.effectivePrice || cItem.unitPrice || 0)).toFixed(2)}
-                  </Text>
-                </View>
-              ))
+              coveredItems.map((cItem, cIdx) => {
+                const covKg = Number(cItem.subscriptionCoveredKg ?? 0);
+                const eff = Number(cItem.effectivePrice ?? cItem.unitPrice ?? 0);
+                return (
+                  <View key={`cov-${cItem.fishId || cIdx}`} style={styles.ledgerLineRow}>
+                    <Text style={styles.ledgerLineLabel}>
+                      {cItem.name}: {covKg} kg covered by quota
+                    </Text>
+                    <Text style={styles.ledgerLineSavings}>
+                      -₹{(covKg * eff).toFixed(2)}
+                    </Text>
+                  </View>
+                );
+              })
             ) : totalCoveredKg > 0 ? (
               <View style={styles.ledgerLineRow}>
                 <Text style={styles.ledgerLineLabel}>
-                  ✓ Subscribed Fish: {totalCoveredKg} kg covered
+                  Quota covered: {totalCoveredKg} kg
                 </Text>
-                <Text style={styles.ledgerLineSavings}>
-                  Saved ₹{quotaSavings > 0 ? quotaSavings.toFixed(2) : '0.00'}
-                </Text>
+                <Text style={styles.ledgerLineSavings}>-₹{quotaSavings.toFixed(2)}</Text>
               </View>
             ) : (
               <View style={styles.ledgerLineRow}>
-                <Text style={styles.ledgerLineLabel}>
-                  ✓ Plan Active: Weekly quota ready to apply
-                </Text>
-                <Text style={styles.ledgerLineSavings}>Active</Text>
+                <Text style={styles.ledgerLineLabel}>Active plan verified on account</Text>
+                <Text style={styles.ledgerLineSavings}>Ready</Text>
               </View>
             )}
 
-            {extraKg > 0 ? (
+            {extraKg > 0 && (
               <View style={styles.ledgerLineRow}>
-                <Text style={styles.ledgerLineLabel}>
-                  ⚖ Excess weight over quota ({extraKg} kg)
-                </Text>
-                <Text style={styles.ledgerLineVal}>₹{extraPayable.toFixed(2)}</Text>
+                <Text style={styles.ledgerLineLabel}>Excess weight ({extraKg} kg)</Text>
+                <Text style={styles.ledgerLineVal}>₹{basePayable.toFixed(2)}</Text>
               </View>
-            ) : null}
+            )}
 
             {subCreditUsed > 0 && (
               <View style={styles.ledgerLineRow}>
-                <Text style={styles.ledgerLineLabel}>
-                  💳 Subscription Credit balance applied
-                </Text>
+                <Text style={styles.ledgerLineLabel}>Subscription wallet credit applied</Text>
                 <Text style={styles.ledgerLineDeduct}>-₹{subCreditUsed.toFixed(2)}</Text>
               </View>
             )}
 
-            {/* Net Wallet Balance highlight */}
             <View style={styles.netBalanceBox}>
-              <Text style={styles.netBalanceLabel}>Net Subscription Wallet Balance:</Text>
-              <Text style={styles.netBalanceVal}>
-                ₹{subscription.remainingCreditBalance != null ? parseFloat(subscription.remainingCreditBalance).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : (subscription.creditBalance != null ? parseFloat(subscription.creditBalance).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '0.00')}
-              </Text>
+              <Text style={styles.netBalanceLabel}>Remaining Wallet Credit:</Text>
+              <Text style={styles.netBalanceVal}>₹{remainingCreditBalance.toFixed(2)}</Text>
             </View>
           </View>
         )}
 
-        {/* Card: Bill Summary */}
+        {/* Authoritative Bill Summary */}
         <View style={styles.billSummaryCard}>
           <Text style={styles.billSummaryTitle}>Bill Summary</Text>
 
           <View style={styles.billRow}>
-            <Text style={styles.billRowLabel}>Items Total (Gross Value)</Text>
-            <Text style={styles.billRowVal}>₹{summary.subtotal != null ? parseFloat(summary.subtotal).toFixed(2) : '0.00'}</Text>
+            <Text style={styles.billRowLabel}>Items Total</Text>
+            <Text style={styles.billRowVal}>₹{Number(summary.subtotal ?? 0).toFixed(2)}</Text>
           </View>
 
-          {subscription.active && (
-            <>
-              {quotaSavings > 0 && (
-                <View style={styles.billRow}>
-                  <Text style={styles.billRowLabel}>✓ Subscription Quota Benefit</Text>
-                  <Text style={[styles.billRowVal, { color: '#0284C7' }]}>-₹{quotaSavings.toFixed(2)}</Text>
-                </View>
-              )}
-
-              {subCreditUsed > 0 && (
-                <View style={styles.billRow}>
-                  <Text style={styles.billRowLabel}>💳 Subscription Credit Deducted</Text>
-                  <Text style={[styles.billRowVal, { color: '#0284C7' }]}>
-                    -₹{subCreditUsed.toFixed(2)}
-                  </Text>
-                </View>
-              )}
-            </>
-          )}
-
-          {masalaAdded && (
+          {subscription.active && quotaSavings > 0 && (
             <View style={styles.billRow}>
-              <Text style={styles.billRowLabel}>Artisanal Masala Paste (50g)</Text>
-              <Text style={styles.billRowVal}>₹39.00</Text>
+              <Text style={styles.billRowLabel}>Subscription Quota Benefit</Text>
+              <Text style={[styles.billRowVal, { color: '#0284C7' }]}>
+                -₹{quotaSavings.toFixed(2)}
+              </Text>
+            </View>
+          )}
+
+          {subscription.active && subCreditUsed > 0 && (
+            <View style={styles.billRow}>
+              <Text style={styles.billRowLabel}>Subscription Wallet Credit</Text>
+              <Text style={[styles.billRowVal, { color: '#0284C7' }]}>
+                -₹{subCreditUsed.toFixed(2)}
+              </Text>
             </View>
           )}
 
           <View style={styles.billRow}>
-            <Text style={styles.billRowLabel}>Delivery Partner Fee</Text>
-            <View style={{ flexDirection: 'row', gap: 6 }}>
-              <Text style={styles.feeStrikethrough}>₹35.00</Text>
-              <Text style={styles.feeFree}>FREE</Text>
-            </View>
+            <Text style={styles.billRowLabel}>Counter Dressing & Cold-Chain Packing</Text>
+            <Text style={styles.feeFree}>FREE</Text>
           </View>
 
-          <View style={styles.billRow}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Text style={styles.billRowLabel}>Razorpay Gateway Fee ({summary.gatewayFeeRatePercent ?? 2}% + 18% GST)</Text>
-              <Text style={{ fontSize: 11, color: '#64748B' }}>ⓘ</Text>
+          {paymentRequired && (
+            <View style={styles.billRow}>
+              <Text style={styles.billRowLabel}>
+                Gateway & Taxes ({summary.gatewayFeeRatePercent ?? 2}% + GST)
+              </Text>
+              <Text style={styles.billRowVal}>₹{totalFee.toFixed(2)}</Text>
             </View>
-            <Text style={styles.billRowVal}>
-              ₹{(parseFloat(summary.totalFee != null ? summary.totalFee : (parseFloat(summary.gatewayFee || 0) + parseFloat(summary.feeGst || 0))) || 0).toFixed(2)}
-            </Text>
-          </View>
+          )}
 
-          {/* Total Amount Box */}
+          {showBreakdown && (
+            <View style={styles.expandedBreakdownBox}>
+              <View style={styles.billRow}>
+                <Text style={styles.billRowLabel}>Base Payable After Quota/Credit</Text>
+                <Text style={styles.billRowVal}>₹{basePayable.toFixed(2)}</Text>
+              </View>
+              <View style={styles.billRow}>
+                <Text style={styles.billRowLabel}>Payment Gateway Fee</Text>
+                <Text style={styles.billRowVal}>₹{gatewayFee.toFixed(2)}</Text>
+              </View>
+              <View style={styles.billRow}>
+                <Text style={styles.billRowLabel}>GST on Gateway Fee</Text>
+                <Text style={styles.billRowVal}>₹{feeGst.toFixed(2)}</Text>
+              </View>
+            </View>
+          )}
+
           <View style={styles.totalPayableBox}>
             <View>
               <Text style={styles.totalPayableTitle}>Total Amount Payable</Text>
-              <Text style={styles.totalPayableSubtitle}>Inclusive of all seafood hygiene taxes</Text>
+              <Text style={styles.totalPayableSubtitle}>
+                {paymentRequired ? 'Authoritative Razorpay checkout total' : 'Covered by active subscription'}
+              </Text>
             </View>
-            <Text style={styles.totalPayableAmount}>₹{totalPayable}</Text>
+            <Text style={styles.totalPayableAmount}>₹{totalPayableText}</Text>
           </View>
         </View>
 
-        {/* Section: Delivery Instructions */}
-        <Text style={styles.instructionsHeading}>Delivery Instructions</Text>
-        <View style={styles.instructionsRow}>
-          <TouchableOpacity
-            style={[
-              styles.instructionBtn,
-              deliveryInstruction === 'LEAVE_AT_DOOR' && styles.instructionBtnActive,
-            ]}
-            onPress={() =>
-              setDeliveryInstruction(deliveryInstruction === 'LEAVE_AT_DOOR' ? null : 'LEAVE_AT_DOOR')
-            }
-            activeOpacity={0.8}
-          >
-            <Text style={styles.instructionIcon}>🚪</Text>
-            <Text style={[
-              styles.instructionText,
-              deliveryInstruction === 'LEAVE_AT_DOOR' && styles.instructionTextActive,
-            ]}>
-              Leave at door
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.instructionBtn,
-              deliveryInstruction === 'AVOID_CALLING' && styles.instructionBtnActive,
-            ]}
-            onPress={() =>
-              setDeliveryInstruction(deliveryInstruction === 'AVOID_CALLING' ? null : 'AVOID_CALLING')
-            }
-            activeOpacity={0.8}
-          >
-            <Text style={styles.instructionIcon}>📵</Text>
-            <Text style={[
-              styles.instructionText,
-              deliveryInstruction === 'AVOID_CALLING' && styles.instructionTextActive,
-            ]}>
-              Avoid calling
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Security & Razorpay Badge */}
         <View style={styles.securityBadgeRow}>
-          <Text style={styles.securityShieldIcon}>🛡</Text>
-          <Text style={styles.securityText}>100% Encrypted & Powered by Razorpay Direct UPI</Text>
+          <Text style={styles.securityText}>
+            {paymentRequired
+              ? 'Secured by Razorpay Checkout • Verified Server Total'
+              : 'Instant Counter Reservation • Zero Online Charge'}
+          </Text>
         </View>
       </ScrollView>
 
       {/* Sticky Bottom Bar */}
       <View style={styles.stickyBottomBar}>
         <View style={styles.stickyPriceCol}>
-          <Text style={styles.toPayLabel}>TO PAY VIA RAZORPAY</Text>
-          <Text style={styles.stickyPriceValue}>₹{totalPayable}</Text>
-          <TouchableOpacity onPress={() => setShowBreakdown(!showBreakdown)}>
-            <Text style={styles.breakdownLink}>Detailed Breakdown ⌃</Text>
+          <Text style={styles.toPayLabel}>
+            {paymentRequired ? 'TO PAY VIA RAZORPAY' : 'TOTAL PAYABLE'}
+          </Text>
+          <Text style={styles.stickyPriceValue}>₹{totalPayableText}</Text>
+          <TouchableOpacity
+            onPress={() => setShowBreakdown((prev) => !prev)}
+            accessibilityRole="button"
+          >
+            <Text style={styles.breakdownLink}>
+              {showBreakdown ? 'Hide Breakdown ⌄' : 'Detailed Breakdown ⌃'}
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -594,12 +615,15 @@ export default function CheckoutScreen({ onNavigate, onCartUpdated }) {
           style={[styles.payReserveBtn, submitting && styles.payReserveBtnDisabled]}
           onPress={handleConfirmBooking}
           disabled={submitting}
+          accessibilityRole="button"
           activeOpacity={0.85}
         >
           {submitting ? (
             <ActivityIndicator color="#FFFFFF" />
           ) : (
-            <Text style={styles.payReserveBtnText}>Pay & Reserve Catch →</Text>
+            <Text style={styles.payReserveBtnText}>
+              {paymentRequired ? 'Pay & Reserve Catch →' : 'Confirm Reservation →'}
+            </Text>
           )}
         </TouchableOpacity>
       </View>
@@ -665,12 +689,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 12,
+    paddingTop: Platform.OS === 'android' ? 12 : 8,
     paddingBottom: 12,
     backgroundColor: '#F8FAFE',
   },
   backBtn: {
-    padding: 4,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   backBtnText: {
     fontSize: 22,
@@ -679,7 +707,7 @@ const styles = StyleSheet.create({
   },
   appBarCenter: {
     flex: 1,
-    paddingLeft: 10,
+    paddingLeft: 8,
   },
   appBarTitle: {
     fontSize: 18,
@@ -692,9 +720,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   helpBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: '#EDF5FD',
     alignItems: 'center',
     justifyContent: 'center',
@@ -705,9 +733,9 @@ const styles = StyleSheet.create({
     color: '#0A1C33',
   },
   avatarBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: '#0A1C33',
     alignItems: 'center',
     justifyContent: 'center',
@@ -718,63 +746,43 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: 16,
-    paddingBottom: 100,
+    paddingBottom: 110,
   },
-  arrivingCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  pickupCard: {
     backgroundColor: '#0A1C33',
     borderRadius: 16,
     padding: 14,
-    marginBottom: 10,
+    marginBottom: 12,
   },
-  arrivingIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#1E3A8A',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 10,
-  },
-  arrivingBoltIcon: {
-    fontSize: 16,
-    color: '#FFFFFF',
-  },
-  arrivingDetails: {
-    flex: 1,
-  },
-  arrivingTitleRow: {
+  pickupDetails: {},
+  pickupTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'space-between',
+    gap: 8,
   },
-  arrivingTitle: {
-    fontSize: 14,
+  pickupTitle: {
+    fontSize: 14.5,
     fontWeight: '800',
     color: '#FFFFFF',
+    flex: 1,
   },
-  superfastPill: {
-    backgroundColor: '#2563EB',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+  pickupBadge: {
+    backgroundColor: '#1E56A0',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
   },
-  superfastPillText: {
-    fontSize: 8,
+  pickupBadgeText: {
+    fontSize: 9,
     fontWeight: '900',
     color: '#FFFFFF',
   },
-  arrivingAddress: {
-    fontSize: 11,
-    color: '#94A3B8',
-    marginTop: 2,
-  },
-  changeAddressLink: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#38BDF8',
-    marginLeft: 8,
+  pickupSubtitle: {
+    fontSize: 11.5,
+    color: '#CBD5E1',
+    marginTop: 4,
+    lineHeight: 16,
   },
   savingsBanner: {
     flexDirection: 'row',
@@ -784,17 +792,17 @@ const styles = StyleSheet.create({
     borderColor: '#C6DEF9',
     borderRadius: 12,
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginBottom: 16,
-    gap: 6,
+    paddingVertical: 9,
+    marginBottom: 14,
+    gap: 8,
   },
   savingsCheckmark: {
-    fontSize: 12,
+    fontSize: 13,
     color: '#0284C7',
     fontWeight: '900',
   },
   savingsText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     color: '#0A1C33',
     flex: 1,
@@ -811,10 +819,10 @@ const styles = StyleSheet.create({
     color: '#0A1C33',
   },
   coldChainTag: {
-    fontSize: 9,
+    fontSize: 9.5,
     fontWeight: '800',
     color: '#0284C7',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   cartItemCard: {
     flexDirection: 'row',
@@ -825,10 +833,6 @@ const styles = StyleSheet.create({
     padding: 12,
     marginBottom: 12,
     elevation: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 2,
   },
   itemThumbBox: {
     width: 68,
@@ -841,9 +845,9 @@ const styles = StyleSheet.create({
     marginRight: 10,
     position: 'relative',
   },
-  itemThumbPlaceholder: {
-    alignItems: 'center',
-    justifyContent: 'center',
+  itemThumbImg: {
+    width: '100%',
+    height: '100%',
   },
   weightTagPill: {
     position: 'absolute',
@@ -869,22 +873,15 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   coveredBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
     backgroundColor: '#EDF5FD',
     borderWidth: 1,
     borderColor: '#C6DEF9',
     borderRadius: 8,
     paddingHorizontal: 6,
     paddingVertical: 2,
-    gap: 4,
-  },
-  coveredBadgeIcon: {
-    fontSize: 9,
-    color: '#0284C7',
   },
   coveredBadgeText: {
-    fontSize: 9,
+    fontSize: 9.5,
     fontWeight: '800',
     color: '#0284C7',
   },
@@ -895,22 +892,22 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   extraBadgeText: {
-    fontSize: 9,
+    fontSize: 9.5,
     fontWeight: '700',
     color: '#475569',
   },
   itemNetWeightText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '700',
-    color: '#64748B',
+    color: '#475569',
   },
   itemTitleText: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '800',
     color: '#0A1C33',
   },
   itemSubDetailText: {
-    fontSize: 10,
+    fontSize: 11,
     color: '#64748B',
     marginTop: 1,
   },
@@ -927,7 +924,7 @@ const styles = StyleSheet.create({
   itemFinalPriceZero: {
     fontSize: 15,
     fontWeight: '900',
-    color: '#0A1C33',
+    color: '#047857',
   },
   itemFinalPrice: {
     fontSize: 14,
@@ -935,7 +932,7 @@ const styles = StyleSheet.create({
     color: '#0A1C33',
   },
   itemStrikethroughPrice: {
-    fontSize: 11,
+    fontSize: 11.5,
     color: '#94A3B8',
     textDecorationLine: 'line-through',
   },
@@ -950,98 +947,18 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#0284C7',
   },
-  planItemPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F1F5F9',
+  editCartChip: {
+    backgroundColor: '#EFF6FF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 14,
+    borderColor: '#BFDBFE',
+    borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    gap: 4,
   },
-  planItemLock: {
-    fontSize: 10,
-  },
-  planItemText: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#0A1C33',
-  },
-  stepperCapsule: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#0284C7',
-    borderRadius: 16,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    gap: 8,
-  },
-  stepperBtn: {
-    paddingHorizontal: 4,
-  },
-  stepperBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  stepperValueText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  crossSellCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    padding: 12,
-    marginBottom: 16,
-  },
-  crossSellIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: '#EDF5FD',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 10,
-  },
-  crossSellDetails: {
-    flex: 1,
-  },
-  crossSellTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#0A1C33',
-  },
-  crossSellSub: {
-    fontSize: 10,
-    color: '#64748B',
-    marginTop: 1,
-  },
-  addMasalaBtn: {
-    borderWidth: 1,
-    borderColor: '#C6DEF9',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  addMasalaBtnActive: {
-    backgroundColor: '#0A1C33',
-    borderColor: '#0A1C33',
-  },
-  addMasalaBtnText: {
-    color: '#0284C7',
+  editCartChipText: {
     fontSize: 11,
-    fontWeight: '800',
-  },
-  addMasalaBtnTextActive: {
-    color: '#FFFFFF',
+    fontWeight: '700',
+    color: '#1E56A0',
   },
   ledgerBreakdownCard: {
     backgroundColor: '#EDF5FD',
@@ -1057,29 +974,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 10,
   },
-  ledgerHeaderTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  ledgerCardIcon: {
-    fontSize: 14,
-  },
   ledgerCardTitle: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '800',
     color: '#0A1C33',
   },
   activeMemberBadge: {
     backgroundColor: '#FFFFFF',
-    paddingHorizontal: 6,
+    paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 4,
     borderWidth: 1,
     borderColor: '#C6DEF9',
   },
   activeMemberBadgeText: {
-    fontSize: 8,
+    fontSize: 9,
     fontWeight: '900',
     color: '#0284C7',
   },
@@ -1090,12 +999,12 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   ledgerQuotaLabel: {
-    fontSize: 11,
+    fontSize: 11.5,
     color: '#475569',
     fontWeight: '600',
   },
   ledgerQuotaVal: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '700',
     color: '#0A1C33',
   },
@@ -1118,21 +1027,23 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   ledgerLineLabel: {
-    fontSize: 11,
+    fontSize: 11.5,
     color: '#475569',
+    flex: 1,
+    paddingRight: 8,
   },
   ledgerLineSavings: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '700',
     color: '#0284C7',
   },
   ledgerLineVal: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '700',
     color: '#0A1C33',
   },
   ledgerLineDeduct: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '700',
     color: '#0284C7',
   },
@@ -1146,7 +1057,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   netBalanceLabel: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '800',
     color: '#0A1C33',
   },
@@ -1184,15 +1095,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#0A1C33',
   },
-  feeStrikethrough: {
-    fontSize: 11,
-    color: '#94A3B8',
-    textDecorationLine: 'line-through',
+  expandedBreakdownBox: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    padding: 10,
+    marginTop: 4,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
   feeFree: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '800',
-    color: '#16A34A',
+    color: '#047857',
   },
   totalPayableBox: {
     flexDirection: 'row',
@@ -1209,67 +1124,22 @@ const styles = StyleSheet.create({
     color: '#0A1C33',
   },
   totalPayableSubtitle: {
-    fontSize: 9,
+    fontSize: 10,
     color: '#64748B',
-    marginTop: 1,
+    marginTop: 2,
   },
   totalPayableAmount: {
     fontSize: 22,
     fontWeight: '900',
     color: '#0A1C33',
-    letterSpacing: -0.5,
-  },
-  instructionsHeading: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#0A1C33',
-    marginBottom: 8,
-  },
-  instructionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 16,
-  },
-  instructionBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#EDF5FD',
-    borderRadius: 10,
-    paddingVertical: 12,
-    gap: 6,
-    borderWidth: 1,
-    borderColor: '#C6DEF9',
-  },
-  instructionBtnActive: {
-    backgroundColor: '#0A1C33',
-    borderColor: '#0A1C33',
-  },
-  instructionIcon: {
-    fontSize: 14,
-  },
-  instructionText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#0A1C33',
-  },
-  instructionTextActive: {
-    color: '#FFFFFF',
   },
   securityBadgeRow: {
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
     paddingVertical: 8,
   },
-  securityShieldIcon: {
-    fontSize: 13,
-    color: '#0284C7',
-  },
   securityText: {
-    fontSize: 10,
+    fontSize: 11,
     color: '#64748B',
     fontWeight: '600',
   },
@@ -1288,16 +1158,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     elevation: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
   },
   stickyPriceCol: {
     justifyContent: 'center',
   },
   toPayLabel: {
-    fontSize: 8,
+    fontSize: 9,
     fontWeight: '800',
     color: '#64748B',
     letterSpacing: 0.5,
@@ -1308,17 +1174,18 @@ const styles = StyleSheet.create({
     color: '#0A1C33',
   },
   breakdownLink: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '700',
     color: '#0284C7',
   },
   payReserveBtn: {
     backgroundColor: '#0A1C33',
-    paddingHorizontal: 22,
+    paddingHorizontal: 20,
     paddingVertical: 14,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
+    minWidth: 170,
   },
   payReserveBtnDisabled: {
     opacity: 0.6,

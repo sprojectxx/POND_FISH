@@ -280,7 +280,7 @@ export function LocationPinIcon({ size = 18, color = Colors.actionGreen }) {
           width: s * 0.65,
           height: s * 0.65,
           borderRadius: (s * 0.65) / 2,
-          borderBottomRightRadius: 1,
+          borderBottomLeftRadius: 1,
           backgroundColor: color,
           transform: [{ rotate: '-45deg' }],
           alignItems: 'center',

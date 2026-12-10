@@ -10,7 +10,7 @@
  * 5. Atomic physical transaction finalization with instant feedback
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -25,7 +25,14 @@ import {
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { api } from '../services/api';
+import { resolveImageUri } from '../utils/image-validator';
 import RazorpayCheckout from 'react-native-razorpay';
+
+function toNum(val, fallback = 0) {
+  if (val === null || val === undefined || val === '') return fallback;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
 
 export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
   const { scanId, initialScan, capturedImageUri } = routeParams;
@@ -40,11 +47,32 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
   const [committing, setCommitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
 
+  const isMountedRef = useRef(true);
+  const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const fetchPreview = useCallback(async (currentScanId) => {
+    if (!currentScanId) {
+      if (isMountedRef.current) {
+        setLoading(false);
+        setErrorMessage('No bill scan reference was provided. Please scan a bill first.');
+      }
+      return;
+    }
+    const seq = ++requestSeqRef.current;
     try {
-      setLoading(true);
-      setErrorMessage(null);
+      if (isMountedRef.current) {
+        setLoading(true);
+        setErrorMessage(null);
+      }
       const res = await api.previewPhysicalTransaction(currentScanId, initialScan?.items || []);
+      if (!isMountedRef.current || seq !== requestSeqRef.current) return;
       if (res.success && res.data) {
         setPreviewData(res.data);
         if (res.data.billNumber) {
@@ -52,22 +80,34 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
           setBillNumberMissing(false);
           setManualInput(res.data.billNumber);
         }
+      } else {
+        setErrorMessage(res?.error?.message || 'Unable to calculate subscription coverage for this bill.');
       }
     } catch (err) {
+      if (!isMountedRef.current || seq !== requestSeqRef.current) return;
       console.warn('[BILL REVIEW PREVIEW ERROR]', err);
       setErrorMessage(err.message || 'Unable to calculate subscription coverage for this bill.');
     } finally {
-      setLoading(false);
+      if (isMountedRef.current && seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     if (scanId) {
       fetchPreview(scanId);
+    } else {
+      setLoading(false);
+      setErrorMessage('No bill scan reference was provided. Please scan a bill first.');
     }
   }, [scanId, fetchPreview]);
 
   async function handleSaveManualBillNumber() {
+    if (!scanId) {
+      Alert.alert('Missing Scan', 'Please scan a counter bill first.');
+      return;
+    }
     if (!manualInput || manualInput.trim().length === 0) {
       Alert.alert('Required', 'Please enter a valid Bill ID from your receipt.');
       return;
@@ -77,6 +117,7 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
       setSavingBillNumber(true);
       setErrorMessage(null);
       const res = await api.updateBillNumber(scanId, manualInput.trim());
+      if (!isMountedRef.current) return;
       if (res.success) {
         setBillNumber(res.data.billNumber || manualInput.trim().toUpperCase());
         setBillNumberMissing(false);
@@ -85,14 +126,21 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
         await fetchPreview(scanId);
       }
     } catch (err) {
+      if (!isMountedRef.current) return;
       console.warn('[UPDATE BILL NUMBER ERROR]', err);
       setErrorMessage(err.message || 'Unable to save Bill ID. Please check the receipt.');
     } finally {
-      setSavingBillNumber(false);
+      if (isMountedRef.current) {
+        setSavingBillNumber(false);
+      }
     }
   }
 
   async function handleFinalizeTransaction() {
+    if (!scanId) {
+      Alert.alert('Missing Scan', 'Please scan a counter bill before proceeding.');
+      return;
+    }
     if (billNumberMissing || !billNumber) {
       Alert.alert('Bill ID Required', 'Please enter the Bill ID from your printed receipt before payment.');
       setEditingBillNumber(true);
@@ -105,9 +153,10 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
 
       // 1. Confirm bill state before commit
       await api.confirmBillScan(scanId);
+      if (!isMountedRef.current) return;
 
-      const finalPayable = previewData?.payment?.finalPayable || 0;
-      const paymentRequired = finalPayable > 0;
+      const finalPayableAmt = toNum(previewData?.payment?.finalPayable, 0);
+      const paymentRequired = finalPayableAmt > 0;
 
       let razorpayPaymentId = null;
       let razorpayOrderId = null;
@@ -116,28 +165,26 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
       if (paymentRequired) {
         // Enforce genuine server-side Razorpay order creation
         const orderRes = await api.createRazorpayOrder({ billId: scanId, items: previewData?.items || [] });
-        if (!orderRes.configured || !orderRes.success) {
+        if (!isMountedRef.current) return;
+
+        const orderData = orderRes?.data || orderRes;
+        const isConfigured = orderData?.configured !== false && orderRes?.configured !== false;
+        if (!orderRes?.success || !isConfigured || !orderData?.orderId) {
           Alert.alert(
             'Payment Gateway Unavailable',
-            orderRes.error?.message || orderRes.message || 'Genuine Razorpay credentials are required to complete online payment.'
+            orderRes?.error?.message || orderRes?.message || 'Genuine Razorpay credentials are required to complete online payment.'
           );
-          setCommitting(false);
+          if (isMountedRef.current) setCommitting(false);
           return;
         }
 
-        const orderData = orderRes.data || orderRes;
         const razorpayOptions = {
-          description: `PondFish Bill #${scanId ? scanId.slice(0, 8) : 'Catch'}`,
+          description: `PondFish Bill #${billNumber || (scanId ? scanId.slice(0, 8) : 'Catch')}`,
           currency: orderData.currency || 'INR',
           key: orderData.keyId,
-          amount: orderData.amount || Math.round(finalPayable * 100),
+          amount: orderData.amount || Math.round(finalPayableAmt * 100),
           name: 'PondFish',
           order_id: orderData.orderId,
-          prefill: {
-            email: 'customer@pondfish.in',
-            contact: '9876543210',
-            name: 'PondFish Customer',
-          },
           theme: { color: colors.accent || '#007A78' },
         };
 
@@ -145,6 +192,7 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
         try {
           paymentData = await RazorpayCheckout.open(razorpayOptions);
         } catch (payErr) {
+          if (!isMountedRef.current) return;
           console.warn('[TRANSACTION COMMIT] Razorpay payment cancelled or failed:', payErr);
           const isCancelled = payErr?.code === 0 || payErr?.description?.toLowerCase()?.includes('cancel');
           Alert.alert(
@@ -153,9 +201,10 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
               ? 'Payment was cancelled. Your transaction has not been confirmed.'
               : (payErr?.description || 'Payment could not be completed. Please try again.')
           );
-          setCommitting(false);
+          if (isMountedRef.current) setCommitting(false);
           return;
         }
+        if (!isMountedRef.current) return;
 
         razorpayPaymentId = paymentData?.razorpay_payment_id;
         razorpayOrderId = paymentData?.razorpay_order_id || orderData.orderId;
@@ -171,6 +220,7 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
         razorpaySignature,
         items: previewData?.items || [],
       });
+      if (!isMountedRef.current) return;
 
       if (!res.success || !res.data) {
         throw new Error(res.error?.message || 'Transaction finalization failed.');
@@ -181,17 +231,22 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
         transaction: res.data,
       });
     } catch (err) {
+      if (!isMountedRef.current) return;
       console.warn('[TRANSACTION COMMIT ERROR]', err);
       setErrorMessage(err.message || 'Payment could not be completed. Please review your bill.');
     } finally {
-      setCommitting(false);
+      if (isMountedRef.current) {
+        setCommitting(false);
+      }
     }
   }
 
   const subCoverage = previewData?.subscriptionCoverage || {};
   const payment = previewData?.payment || {};
   const items = previewData?.items || initialScan?.items || [];
-  const finalPayable = payment.finalPayable !== undefined ? payment.finalPayable : previewData?.totalBillAmount || initialScan?.total || 0;
+  const finalPayable = toNum(payment.finalPayable !== undefined ? payment.finalPayable : (previewData?.totalBillAmount ?? initialScan?.total), 0);
+  const resolvedRemoteReceiptUri = resolveImageUri(initialScan?.image_url || previewData?.billImageUrl, api.getBaseUrl());
+  const receiptImageUri = capturedImageUri || resolvedRemoteReceiptUri;
   const rawConfidence = initialScan?.confidence_score ?? previewData?.confidenceScore ?? 0.85;
   const confidencePercent = Math.round(rawConfidence * 100);
   const isLowConfidence = confidencePercent < 70;
@@ -202,7 +257,7 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.bgMain} />
+      <StatusBar barStyle="dark-content" backgroundColor={colors.bgMain} />
 
       {/* Header */}
       <View style={styles.header}>
@@ -210,6 +265,8 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
           style={styles.backButton}
           onPress={() => onNavigate('SCAN_BILL')}
           activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
         >
           <Text style={styles.backButtonText}>←</Text>
         </TouchableOpacity>
@@ -253,7 +310,7 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
           )}
 
           {/* Original Receipt Image Card (CP-15 Spec) */}
-          {(capturedImageUri || initialScan?.image_url) && (
+          {receiptImageUri && (
             <View style={styles.card}>
               <View style={styles.cardHeaderRow}>
                 <View>
@@ -266,7 +323,7 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
               </View>
               <View style={styles.receiptImageContainer}>
                 <Image
-                  source={{ uri: capturedImageUri || initialScan?.image_url }}
+                  source={{ uri: receiptImageUri }}
                   style={styles.receiptImage}
                   resizeMode="contain"
                 />
@@ -360,7 +417,7 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
                       </View>
                     )}
                   </View>
-                  <Text style={styles.itemPrice}>₹{item.subtotal?.toFixed(2)}</Text>
+                  <Text style={styles.itemPrice}>₹{toNum(item.subtotal, toNum(item.unitPrice, 0) * toNum(item.quantityKg, 1)).toFixed(2)}</Text>
                 </View>
               ))
             )}
@@ -370,7 +427,7 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
             <View style={styles.summaryRow}>
               <Text style={styles.summaryLabel}>Total Bill Amount</Text>
               <Text style={styles.summaryValue}>
-                ₹{(previewData?.totalBillAmount !== undefined ? previewData.totalBillAmount : initialScan?.total || 0).toFixed(2)}
+                ₹{toNum(previewData?.totalBillAmount !== undefined ? previewData.totalBillAmount : initialScan?.total, 0).toFixed(2)}
               </Text>
             </View>
           </View>
@@ -399,12 +456,12 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
 
                 <View style={styles.benefitRow}>
                   <Text style={styles.benefitLabel}>Subscription Credit Applied</Text>
-                  <Text style={styles.benefitValueGreen}>-₹{subCoverage.subCreditUsed?.toFixed(2)}</Text>
+                  <Text style={styles.benefitValueGreen}>-₹{toNum(subCoverage.subCreditUsed, 0).toFixed(2)}</Text>
                 </View>
 
                 <View style={styles.benefitRow}>
                   <Text style={styles.benefitLabel}>Remaining Credit Balance</Text>
-                  <Text style={styles.benefitValueMuted}>₹{subCoverage.remainingCreditBalance?.toFixed(2)}</Text>
+                  <Text style={styles.benefitValueMuted}>₹{toNum(subCoverage.remainingCreditBalance, 0).toFixed(2)}</Text>
                 </View>
 
                 <View style={styles.benefitRow}>
@@ -436,19 +493,19 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
 
             <View style={styles.breakdownRow}>
               <Text style={styles.breakdownLabel}>Remaining Fish Amount</Text>
-              <Text style={styles.breakdownValue}>₹{payment.extraAmountPayable?.toFixed(2) || '0.00'}</Text>
+              <Text style={styles.breakdownValue}>₹{toNum(payment.extraAmountPayable, 0).toFixed(2)}</Text>
             </View>
 
-            {payment.finalPayable > 0 && (
+            {finalPayable > 0 && (
               <>
                 <View style={styles.breakdownRow}>
                   <Text style={styles.breakdownLabel}>Razorpay Gateway Fee (2%)</Text>
-                  <Text style={styles.breakdownValue}>₹{payment.gatewayFee?.toFixed(2) || '0.00'}</Text>
+                  <Text style={styles.breakdownValue}>₹{toNum(payment.gatewayFee, 0).toFixed(2)}</Text>
                 </View>
 
                 <View style={styles.breakdownRow}>
                   <Text style={styles.breakdownLabel}>GST on Fee (18%)</Text>
-                  <Text style={styles.breakdownValue}>₹{payment.feeGst?.toFixed(2) || '0.00'}</Text>
+                  <Text style={styles.breakdownValue}>₹{toNum(payment.feeGst, 0).toFixed(2)}</Text>
                 </View>
               </>
             )}
@@ -468,9 +525,9 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
 
           {/* 5. Primary Actions */}
           <TouchableOpacity
-            style={[styles.primaryActionBtn, committing && styles.primaryActionBtnDisabled]}
+            style={[styles.primaryActionBtn, (committing || !scanId) && styles.primaryActionBtnDisabled]}
             onPress={handleFinalizeTransaction}
-            disabled={committing}
+            disabled={committing || !scanId}
             activeOpacity={0.8}
           >
             {committing ? (
@@ -512,9 +569,9 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: colors.bgMain,
     alignItems: 'center',
     justifyContent: 'center',

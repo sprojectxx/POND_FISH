@@ -21,6 +21,7 @@ import {
 import { colors } from '../theme/colors';
 import { api } from '../services/api';
 import FreshnessBadge from '../components/FreshnessBadge';
+import OptimizedFishImage from '../components/OptimizedFishImage';
 import LoadingSkeleton from '../components/LoadingSkeleton';
 import EmptyStateView from '../components/EmptyStateView';
 import ErrorStateView from '../components/ErrorStateView';
@@ -220,17 +221,11 @@ export default function MarketplaceScreen({ onNavigate, cartCount = 0 }) {
 
         {/* Fish Image / Visual Box */}
         <View style={styles.imageBox}>
-          {item.imageUrl ? (
-            <Image
-              source={{ uri: item.imageUrl }}
-              style={styles.fishImage}
-              resizeMode="cover"
-            />
-          ) : (
-            <View style={styles.imageFallback}>
-              <Text style={{ fontSize: 40 }}>🐟</Text>
-            </View>
-          )}
+          <OptimizedFishImage
+            uri={item.imageUrl}
+            style={styles.fishImage}
+            resizeMode="cover"
+          />
 
           {/* Discount Pill if active */}
           {hasDiscount && (
@@ -347,7 +342,7 @@ export default function MarketplaceScreen({ onNavigate, cartCount = 0 }) {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.bgMain} />
+      <StatusBar barStyle="dark-content" backgroundColor={colors.bgMain} />
 
       {/* Top App Bar */}
       <View style={styles.appBar}>

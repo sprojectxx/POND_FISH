@@ -10,7 +10,7 @@
  * 5. Full OCR pipeline with Bill Review navigation
  */
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -35,6 +35,14 @@ export default function ScanBillScreen({ onNavigate }) {
   const [selectedImage, setSelectedImage] = useState(null);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
 
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   async function requestCameraPermission() {
     if (Platform.OS !== 'android') return true;
     try {
@@ -57,7 +65,8 @@ export default function ScanBillScreen({ onNavigate }) {
   async function handleLaunchCamera() {
     setErrorMessage(null);
     const hasPermission = await requestCameraPermission();
-    if (!hasPermission) {
+      if (!isMountedRef.current) return;
+      if (!hasPermission) {
       Alert.alert(
         'Camera Permission Denied',
         'Camera permission is required to capture counter bills. You can also select an existing receipt image from your gallery.',
@@ -80,7 +89,7 @@ export default function ScanBillScreen({ onNavigate }) {
         saveToPhotos: false,
       });
 
-      if (result.didCancel) return;
+      if (!isMountedRef.current || result.didCancel) return;
 
       if (result.errorCode) {
         if (result.errorCode === 'permission') {
@@ -115,7 +124,7 @@ export default function ScanBillScreen({ onNavigate }) {
         includeBase64: true,
       });
 
-      if (result.didCancel) return;
+      if (!isMountedRef.current || result.didCancel) return;
 
       if (result.errorCode) {
         Alert.alert('Gallery Error', result.errorMessage || 'Unable to open gallery.');
@@ -147,7 +156,7 @@ export default function ScanBillScreen({ onNavigate }) {
       setProcessingStep('Uploading receipt image...');
 
       let res;
-      const isDryRun = Boolean(__DEV__);
+      const isDryRun = false;
       if (selectedImage.base64) {
         setProcessingStep('AI reading receipt with OCR...');
         const base64Data = `data:${selectedImage.type || 'image/jpeg'};base64,${selectedImage.base64}`;
@@ -167,6 +176,8 @@ export default function ScanBillScreen({ onNavigate }) {
         res = await api.scanBill({ formData, dryRun: isDryRun });
       }
 
+      if (!isMountedRef.current) return;
+
       if (!res.success || !res.data) {
         throw new Error(res.error?.message || "We couldn't identify a bill in this image. Please scan the bill again.");
       }
@@ -175,20 +186,28 @@ export default function ScanBillScreen({ onNavigate }) {
         throw new Error("We couldn't read this bill clearly. Please take another photo.");
       }
 
+      const nextScanId = res.data.scan_id || res.data.bill_id;
+      if (!nextScanId) {
+        throw new Error("We couldn't verify a bill scan reference. Please try capturing again.");
+      }
+
       setProcessingStep('Preparing review...');
       onNavigate('BILL_REVIEW', {
-        scanId: res.data.scan_id || res.data.bill_id,
+        scanId: nextScanId,
         initialScan: res.data,
         capturedImageUri: selectedImage.uri,
       });
     } catch (err) {
+      if (!isMountedRef.current) return;
       console.warn('[OCR SCAN ERROR]', err);
       const msg = err.message || "We couldn't read this bill clearly. Please take another photo.";
       setErrorMessage(msg);
       Alert.alert('Scan Unsuccessful', msg, [{ text: 'OK' }]);
     } finally {
-      setProcessing(false);
-      setProcessingStep('');
+      if (isMountedRef.current) {
+        setProcessing(false);
+        setProcessingStep('');
+      }
     }
   }
 
@@ -202,6 +221,8 @@ export default function ScanBillScreen({ onNavigate }) {
           style={styles.backButton}
           onPress={() => onNavigate('HOME')}
           activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
         >
           <Text style={styles.backButtonText}>←</Text>
         </TouchableOpacity>
@@ -229,28 +250,28 @@ export default function ScanBillScreen({ onNavigate }) {
                 <View style={[styles.corner, styles.cornerBL]} />
                 <View style={[styles.corner, styles.cornerBR]} />
 
-                {processing ? (
-                  <View style={styles.processingOverlay}>
-                    <ActivityIndicator size="large" color="#1E56A0" />
-                    <Text style={styles.processingText}>{processingStep}</Text>
-                    <Text style={styles.processingSub}>AI is analyzing receipt items & totals</Text>
+                <View style={styles.viewfinderInner}>
+                  <View style={styles.receiptGraphicBox}>
+                    <View style={styles.receiptHeaderBar} />
+                    <View style={styles.receiptBodyLine1} />
+                    <View style={styles.receiptBodyLine2} />
+                    <View style={styles.receiptBodyLine3} />
                   </View>
-                ) : (
-                  <View style={styles.viewfinderInner}>
-                    <View style={styles.receiptGraphicBox}>
-                      <View style={styles.receiptHeaderBar} />
-                      <View style={styles.receiptBodyLine1} />
-                      <View style={styles.receiptBodyLine2} />
-                      <View style={styles.receiptBodyLine3} />
-                    </View>
-                    <Text style={styles.viewfinderPrompt}>Align printed receipt inside this frame</Text>
-                    <Text style={styles.viewfinderSub}>Ensure Bill ID, item weights, and total are clear</Text>
-                  </View>
-                )}
+                  <Text style={styles.viewfinderPrompt}>Align printed receipt inside this frame</Text>
+                  <Text style={styles.viewfinderSub}>Ensure Bill ID, item weights, and total are clear</Text>
+                </View>
               </>
             )}
 
-            {selectedImage && (
+            {processing && (
+              <View style={styles.processingOverlay}>
+                <ActivityIndicator size="large" color="#1E56A0" />
+                <Text style={styles.processingText}>{processingStep || 'Processing receipt...'}</Text>
+                <Text style={styles.processingSub}>AI is analyzing receipt items & totals</Text>
+              </View>
+            )}
+
+            {selectedImage && !processing && (
               <View style={styles.previewBadge}>
                 <Text style={styles.previewBadgeText}>Image Ready for OCR Analysis</Text>
               </View>
@@ -276,7 +297,10 @@ export default function ScanBillScreen({ onNavigate }) {
 
               <TouchableOpacity
                 style={[styles.retakeButton, processing && styles.buttonDisabled]}
-                onPress={() => setSelectedImage(null)}
+                onPress={() => {
+                  setSelectedImage(null);
+                  setErrorMessage(null);
+                }}
                 disabled={processing}
                 activeOpacity={0.7}
               >
@@ -405,9 +429,9 @@ const styles = StyleSheet.create({
     borderBottomColor: '#E2E8F0',
   },
   backButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
@@ -661,9 +685,12 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   processingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(248, 250, 252, 0.92)',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 20,
+    zIndex: 10,
   },
   processingText: {
     color: '#1E56A0',
