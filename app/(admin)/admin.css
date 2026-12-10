@@ -801,3 +801,133 @@ div[style*="position:fixed"] div::-webkit-scrollbar-thumb:hover,
     animation: none;
   }
 }
+
+/* ==========================================================================
+   Shared Admin Page Header & Action Controls
+   ========================================================================== */
+.pf-admin-page-shell {
+  max-width: 1400px;
+  width: 100%;
+  min-width: 0;
+  margin: 0 auto;
+  color: #0F2C59;
+  box-sizing: border-box;
+}
+
+.pf-admin-page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  margin-bottom: 24px;
+  min-height: 38px;
+  box-sizing: border-box;
+}
+
+.pf-admin-page-header-text {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.pf-admin-page-title {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #0F2C59;
+  margin: 0;
+}
+
+.pf-admin-page-title--dashboard {
+  font-size: 28px;
+  line-height: 36px;
+}
+
+.pf-admin-page-subtitle {
+  font-size: 13px;
+  line-height: 18px;
+  color: #64748B;
+  margin-top: 4px;
+  min-height: 18px;
+}
+
+.pf-admin-page-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.pf-admin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: none;
+  box-sizing: border-box;
+  transition: all 0.15s ease;
+}
+
+.pf-admin-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.pf-admin-btn-secondary {
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  color: #0F2C59;
+  box-shadow: 0 1px 3px rgba(15, 44, 89, 0.05);
+}
+
+.pf-admin-btn-primary {
+  background: #1E56A0;
+  border: 1px solid #1E56A0;
+  color: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(30, 86, 160, 0.25);
+}
+
+.pf-admin-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+@media (max-width: 768px) {
+  .pf-admin-page-header {
+    margin-bottom: 20px;
+    gap: 12px;
+  }
+
+  .pf-admin-page-header-actions {
+    width: 100%;
+  }
+
+  .pf-admin-page-title {
+    font-size: 21px;
+    line-height: 28px;
+  }
+
+  .pf-admin-page-title--dashboard {
+    font-size: 24px;
+    line-height: 32px;
+  }
+}

@@ -6,7 +6,7 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { AdminPagination, AdminSelect, AdminTableSkeleton } from '@/components/ui';
+import { AdminPagination, AdminSelect, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
 export default function AdminWorkersPage() {
   const [workers, setWorkers] = useState([]);
@@ -235,82 +235,48 @@ export default function AdminWorkersPage() {
   }, [workers]);
 
   return (
-    <div style={{ maxWidth: '1400px', margin: '0 auto', color: '#0F2C59' }}>
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '14px' }}>
-        <div>
-          <h1 style={{ fontSize: '24px', fontWeight: '800', letterSpacing: '-0.02em', margin: 0, color: '#0F2C59' }}>
-            Staff &amp; Shifts Management
-          </h1>
-        </div>
-
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-          <button
-            id="btn-refresh-workers"
-            onClick={fetchWorkers}
-            disabled={loading}
-            style={{
-              background: '#FFFFFF',
-              border: '1px solid #CBD5E1',
-              color: '#0F2C59',
-              height: '38px',
-              padding: '0 16px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              fontWeight: '700',
-              cursor: loading ? 'not-allowed' : 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <svg
-              className={loading ? 'pf-animate-spin' : ''}
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+    <div className="pf-admin-page-shell">
+      <AdminPageHeader
+        title="Staff & Shifts Management"
+        actions={
+          <>
+            <button
+              id="btn-refresh-workers"
+              onClick={fetchWorkers}
+              disabled={loading}
+              className="pf-admin-btn pf-admin-btn-secondary"
             >
-              <polyline points="23 4 23 10 17 10" />
-              <polyline points="1 20 1 14 7 14" />
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-            </svg>
-            <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
-          </button>
-          <button
-            id="btn-create-worker"
-            onClick={() => setIsCreateOpen(true)}
-            style={{
-              background: '#1E56A0',
-              border: 'none',
-              color: '#FFFFFF',
-              height: '38px',
-              padding: '0 18px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              fontWeight: '700',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              boxShadow: '0 2px 6px rgba(30, 86, 160, 0.25)',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="12" y1="5" x2="12" y2="19"/>
-              <line x1="5" y1="12" x2="19" y2="12"/>
-            </svg>
-            <span>Create Worker Account</span>
-          </button>
-        </div>
-      </div>
+              <svg
+                className={loading ? 'pf-animate-spin' : ''}
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <polyline points="23 4 23 10 17 10" />
+                <polyline points="1 20 1 14 7 14" />
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+              </svg>
+              <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
+            </button>
+            <button
+              id="btn-create-worker"
+              onClick={() => setIsCreateOpen(true)}
+              className="pf-admin-btn pf-admin-btn-primary"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>Create Worker Account</span>
+            </button>
+          </>
+        }
+      />
 
       {/* Alerts */}
       {errorMsg && (

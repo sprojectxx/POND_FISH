@@ -7,7 +7,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton } from '@/components/ui';
+import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
 export default function AdminExceptionsPage() {
   const [exceptions, setExceptions] = useState([]);
@@ -150,7 +150,7 @@ export default function AdminExceptionsPage() {
   };
 
   return (
-    <div style={{ maxWidth: '1400px', margin: '0 auto', color: '#0F2C59', width: '100%', minWidth: 0, boxSizing: 'border-box' }}>
+    <div className="pf-admin-page-shell">
       <AdminSubNav
         tabs={[
           { label: 'Store Operations', href: '/admin/settings', exact: true },
@@ -162,70 +162,47 @@ export default function AdminExceptionsPage() {
         ]}
       />
 
-      {/* Page Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '14px' }}>
-        <div>
-          <h1 style={{ fontSize: '24px', fontWeight: '800', letterSpacing: '-0.02em', margin: 0, color: '#0F2C59' }}>
-            Order Alerts &amp; Operational Exceptions
-          </h1>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            fontSize: '12px',
-            background: exceptions.length > 0 ? '#FFF7ED' : '#ECFDF5',
-            color: exceptions.length > 0 ? '#C2410C' : '#065F46',
-            border: `1px solid ${exceptions.length > 0 ? '#FED7AA' : '#A7F3D0'}`,
-            padding: '6px 14px',
-            borderRadius: '8px',
-            fontWeight: '700',
-          }}>
-            <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: exceptions.length > 0 ? '#EA580C' : '#10B981' }} />
-            <span>{exceptions.length > 0 ? `${exceptions.length} Active Anomalies` : 'All Systems Healthy'}</span>
-          </div>
-
-          <button
-            onClick={fetchExceptions}
-            disabled={loading}
-            style={{
-              background: '#FFFFFF',
-              border: '1px solid #CBD5E1',
-              color: '#0F2C59',
-              height: '36px',
-              padding: '0 14px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              fontWeight: '700',
-              cursor: loading ? 'not-allowed' : 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <svg
-              className={loading ? 'pf-animate-spin' : ''}
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+      <AdminPageHeader
+        title="Order Alerts & Operational Exceptions"
+        actions={
+          <>
+            <div
+              className="pf-admin-status-pill"
+              style={{
+                background: exceptions.length > 0 ? '#FFF7ED' : '#ECFDF5',
+                color: exceptions.length > 0 ? '#C2410C' : '#065F46',
+                border: `1px solid ${exceptions.length > 0 ? '#FED7AA' : '#A7F3D0'}`,
+              }}
             >
-              <polyline points="23 4 23 10 17 10" />
-              <polyline points="1 20 1 14 7 14" />
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-            </svg>
-            <span>{loading ? 'Scanning...' : 'Refresh Alerts'}</span>
-          </button>
-        </div>
-      </div>
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: exceptions.length > 0 ? '#EA580C' : '#10B981' }} />
+              <span>{exceptions.length > 0 ? `${exceptions.length} Active Anomalies` : 'All Systems Healthy'}</span>
+            </div>
+
+            <button
+              onClick={fetchExceptions}
+              disabled={loading}
+              className="pf-admin-btn pf-admin-btn-secondary"
+            >
+              <svg
+                className={loading ? 'pf-animate-spin' : ''}
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <polyline points="23 4 23 10 17 10" />
+                <polyline points="1 20 1 14 7 14" />
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+              </svg>
+              <span>{loading ? 'Scanning...' : 'Refresh Alerts'}</span>
+            </button>
+          </>
+        }
+      />
 
       {/* Notifications */}
       {successMsg && (

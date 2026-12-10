@@ -6,5 +6,6 @@ export { default as AdminSubNav } from './AdminSubNav';
 export { default as AdminPagination } from './AdminPagination';
 export { default as AdminSelect } from './AdminSelect';
 export { default as AdminTableSkeleton } from './AdminTableSkeleton';
+export { default as AdminPageHeader } from './AdminPageHeader';
 
 

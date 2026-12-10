@@ -9,7 +9,7 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { AdminSubNav, AdminSelect, AdminTableSkeleton, AdminPagination } from '@/components/ui';
+import { AdminSubNav, AdminSelect, AdminTableSkeleton, AdminPagination, AdminPageHeader } from '@/components/ui';
 
 export default function AdminCustomerSubscriptionsPage() {
   // Search & Filter State
@@ -347,7 +347,7 @@ export default function AdminCustomerSubscriptionsPage() {
   );
 
   return (
-    <div style={{ color: '#0F2C59', maxWidth: '1400px', margin: '0 auto', paddingBottom: '40px' }}>
+    <div className="pf-admin-page-shell" style={{ paddingBottom: '40px' }}>
       <AdminSubNav
         tabs={[
           { label: 'Customer Subscribers & Wallets', href: '/admin/subscriptions', exact: true },
@@ -355,37 +355,16 @@ export default function AdminCustomerSubscriptionsPage() {
         ]}
       />
 
-      {/* Page Header with Refresh */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '14px' }}>
-        <div>
-          <h1 style={{ fontSize: '26px', fontWeight: '800', margin: 0, letterSpacing: '-0.02em', color: '#0F2C59' }}>
-            Customer Subscribers &amp; Wallets
-          </h1>
-        </div>
-
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+      <AdminPageHeader
+        title="Customer Subscribers & Wallets"
+        actions={
           <button
             onClick={() => {
               handleSearch(searchQuery);
               if (selectedCustomerId) selectCustomer(selectedCustomerId);
             }}
             disabled={searching || loadingDetails}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              height: '38px',
-              padding: '0 16px',
-              borderRadius: '8px',
-              border: '1px solid #CBD5E1',
-              background: '#FFFFFF',
-              color: '#0F2C59',
-              fontSize: '13px',
-              fontWeight: '700',
-              cursor: searching || loadingDetails ? 'not-allowed' : 'pointer',
-              boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)',
-              transition: 'all 0.15s ease',
-            }}
+            className="pf-admin-btn pf-admin-btn-secondary"
           >
             <svg
               className={searching ? 'pf-animate-spin' : ''}
@@ -404,8 +383,8 @@ export default function AdminCustomerSubscriptionsPage() {
             </svg>
             <span>{searching ? 'Refreshing...' : 'Refresh'}</span>
           </button>
-        </div>
-      </div>
+        }
+      />
 
       {/* Feedback Messages */}
       {errorMsg && (

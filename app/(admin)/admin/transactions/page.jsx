@@ -10,7 +10,7 @@
 
 import React, { useState, useEffect, useCallback, useTransition } from 'react';
 import Link from 'next/link';
-import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton } from '@/components/ui';
+import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
 const STATUS_CONFIG = {
   COMPLETED: { label: 'Successful', bg: '#DCFCE7', text: '#15803D', border: '#86EFAC' },
@@ -151,7 +151,7 @@ export default function AdminTransactionsPage() {
   );
 
   return (
-    <div style={{ maxWidth: '1400px', margin: '0 auto', color: '#0F2C59', width: '100%', minWidth: 0, boxSizing: 'border-box' }}>
+    <div className="pf-admin-page-shell">
       <AdminSubNav
         tabs={[
           { label: 'Online Bookings', href: '/admin/bookings' },
@@ -159,60 +159,37 @@ export default function AdminTransactionsPage() {
         ]}
       />
 
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '14px' }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <h1 style={{ fontSize: '24px', fontWeight: '800', color: '#0F2C59', margin: 0, letterSpacing: '-0.02em' }}>
-              Transactions &amp; POS Bills
-            </h1>
-          </div>
-          <div style={{ fontSize: '13px', color: '#64748B', marginTop: '4px' }}>
-            Point-of-sale counter bills and verified online self-checkout transaction ledger
-          </div>
-        </div>
-
-        <button
-          onClick={() => fetchTransactions(pagination.page)}
-          disabled={loading}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            height: '36px',
-            background: '#FFFFFF',
-            color: '#0F2C59',
-            border: '1px solid #CBD5E1',
-            padding: '0 14px',
-            borderRadius: '8px',
-            fontSize: '13px',
-            fontWeight: '600',
-            cursor: loading ? 'not-allowed' : 'pointer',
-            boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)',
-            transition: 'all 0.15s ease',
-          }}
-        >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            style={{
-              transition: 'transform 0.3s ease',
-              transform: loading ? 'rotate(180deg)' : 'none',
-            }}
+      <AdminPageHeader
+        title="Transactions & POS Bills"
+        subtitle="Point-of-sale counter bills and verified online self-checkout transaction ledger"
+        actions={
+          <button
+            onClick={() => fetchTransactions(pagination.page)}
+            disabled={loading}
+            className="pf-admin-btn pf-admin-btn-secondary"
           >
-            <polyline points="23 4 23 10 17 10" />
-            <polyline points="1 20 1 14 7 14" />
-            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-          </svg>
-          <span>Refresh Records</span>
-        </button>
-      </div>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{
+                transition: 'transform 0.3s ease',
+                transform: loading ? 'rotate(180deg)' : 'none',
+              }}
+            >
+              <polyline points="23 4 23 10 17 10" />
+              <polyline points="1 20 1 14 7 14" />
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+            </svg>
+            <span>Refresh Records</span>
+          </button>
+        }
+      />
 
       {/* Status Segmented Performance Ribbon */}
       <div

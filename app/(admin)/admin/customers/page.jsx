@@ -6,7 +6,7 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { AdminSubNav, AdminPagination, AdminTableSkeleton } from '@/components/ui';
+import { AdminSubNav, AdminPagination, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
 export default function AdminCustomersPage() {
   const [customers, setCustomers] = useState([]);
@@ -143,7 +143,7 @@ export default function AdminCustomersPage() {
   }, [customers]);
 
   return (
-    <div style={{ maxWidth: '1400px', margin: '0 auto', color: '#0F2C59', paddingBottom: '40px' }}>
+    <div className="pf-admin-page-shell" style={{ paddingBottom: '40px' }}>
       <AdminSubNav
         tabs={[
           { label: 'Customer Directory & Accounts', href: '/admin/customers', exact: true },
@@ -151,34 +151,13 @@ export default function AdminCustomersPage() {
         ]}
       />
 
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '14px' }}>
-        <div>
-          <h1 style={{ fontSize: '26px', fontWeight: '800', letterSpacing: '-0.02em', margin: 0, color: '#0F2C59' }}>
-            Customer Directory &amp; Accounts
-          </h1>
-        </div>
-
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+      <AdminPageHeader
+        title="Customer Directory & Accounts"
+        actions={
           <button
             onClick={fetchCustomers}
             disabled={loading}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              height: '38px',
-              padding: '0 16px',
-              borderRadius: '8px',
-              border: '1px solid #CBD5E1',
-              background: '#FFFFFF',
-              color: '#0F2C59',
-              fontSize: '13px',
-              fontWeight: '700',
-              cursor: loading ? 'not-allowed' : 'pointer',
-              boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)',
-              transition: 'all 0.15s ease',
-            }}
+            className="pf-admin-btn pf-admin-btn-secondary"
           >
             <svg
               className={loading ? 'pf-animate-spin' : ''}
@@ -197,8 +176,8 @@ export default function AdminCustomersPage() {
             </svg>
             <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
           </button>
-        </div>
-      </div>
+        }
+      />
 
       {/* Alerts */}
       {errorMsg && (

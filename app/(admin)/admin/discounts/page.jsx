@@ -6,7 +6,7 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton } from '@/components/ui';
+import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
 export default function AdminDiscountsPage() {
   const [discounts, setDiscounts] = useState([]);
@@ -259,7 +259,7 @@ export default function AdminDiscountsPage() {
   const activeCount = discounts.filter((d) => computedStatus(d).label === 'ACTIVE').length;
 
   return (
-    <div style={{ maxWidth: '1400px', margin: '0 auto', color: '#0F2C59' }}>
+    <div className="pf-admin-page-shell">
       <AdminSubNav
         tabs={[
           { label: 'Fish Varieties & Stock', href: '/admin/fish', exact: true },
@@ -268,63 +268,31 @@ export default function AdminDiscountsPage() {
         ]}
       />
 
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '14px' }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <h1 style={{ fontSize: '24px', fontWeight: '800', letterSpacing: '-0.02em', margin: 0, color: '#0F2C59' }}>
-              Discounts &amp; Promotions
-            </h1>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-          <button
-            onClick={fetchData}
-            style={{
-              background: '#FFFFFF',
-              border: '1px solid #CBD5E1',
-              color: '#1E56A0',
-              padding: '8px 16px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              fontWeight: '700',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              boxShadow: '0 1px 3px rgba(15, 44, 89, 0.04)',
-            }}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="23 4 23 10 17 10" />
-              <polyline points="1 20 1 14 7 14" />
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-            </svg>
-            <span>Refresh</span>
-          </button>
-          <button
-            id="btn-create-discount"
-            onClick={openCreateModal}
-            style={{
-              background: '#1E56A0',
-              border: 'none',
-              color: '#FFFFFF',
-              padding: '8px 18px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              fontWeight: '700',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              boxShadow: '0 2px 6px rgba(30, 86, 160, 0.25)',
-            }}
-          >
-            <span>+</span> Create Discount
-          </button>
-        </div>
-      </div>
+      <AdminPageHeader
+        title="Discounts & Promotions"
+        actions={
+          <>
+            <button
+              onClick={fetchData}
+              className="pf-admin-btn pf-admin-btn-secondary"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="23 4 23 10 17 10" />
+                <polyline points="1 20 1 14 7 14" />
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+              </svg>
+              <span>Refresh</span>
+            </button>
+            <button
+              id="btn-create-discount"
+              onClick={openCreateModal}
+              className="pf-admin-btn pf-admin-btn-primary"
+            >
+              <span>+</span> Create Discount
+            </button>
+          </>
+        }
+      />
 
       {/* Alerts */}
       {errorMsg && (

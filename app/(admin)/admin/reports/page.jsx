@@ -7,7 +7,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { AdminSubNav, AdminPagination, AdminTableSkeleton } from '@/components/ui';
+import { AdminSubNav, AdminPagination, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
 const REPORT_TABS = [
   { id: 'revenue', label: 'Revenue Report' },
@@ -126,7 +126,7 @@ export default function AdminReportsPage() {
   };
 
   return (
-    <div style={{ maxWidth: '1400px', margin: '0 auto', color: '#0F2C59', width: '100%', minWidth: 0, boxSizing: 'border-box' }}>
+    <div className="pf-admin-page-shell">
       <AdminSubNav
         tabs={[
           { label: 'Store Operations', href: '/admin/settings', exact: true },
@@ -138,83 +138,49 @@ export default function AdminReportsPage() {
         ]}
       />
 
-      {/* Page Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '14px' }}>
-        <div>
-          <h1 style={{ fontSize: '24px', fontWeight: '800', letterSpacing: '-0.02em', margin: 0, color: '#0F2C59' }}>
-            Reports &amp; Commercial Exports
-          </h1>
-        </div>
-
-        {/* Action buttons */}
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-          <button
-            onClick={() => fetchReport(activeTab, period, customFrom, customTo, page, limit)}
-            disabled={loading}
-            style={{
-              background: '#FFFFFF',
-              border: '1px solid #CBD5E1',
-              color: '#0F2C59',
-              height: '38px',
-              padding: '0 16px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              fontWeight: '700',
-              cursor: loading ? 'not-allowed' : 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <svg
-              className={loading ? 'pf-animate-spin' : ''}
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+      <AdminPageHeader
+        title="Reports & Commercial Exports"
+        actions={
+          <>
+            <button
+              onClick={() => fetchReport(activeTab, period, customFrom, customTo, page, limit)}
+              disabled={loading}
+              className="pf-admin-btn pf-admin-btn-secondary"
             >
-              <polyline points="23 4 23 10 17 10" />
-              <polyline points="1 20 1 14 7 14" />
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-            </svg>
-            <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
-          </button>
+              <svg
+                className={loading ? 'pf-animate-spin' : ''}
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <polyline points="23 4 23 10 17 10" />
+                <polyline points="1 20 1 14 7 14" />
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+              </svg>
+              <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
+            </button>
 
-          <button
-            onClick={handleExportCsv}
-            disabled={exporting || loading}
-            style={{
-              background: '#1E56A0',
-              color: '#FFFFFF',
-              border: 'none',
-              borderRadius: '8px',
-              height: '38px',
-              padding: '0 18px',
-              fontSize: '13px',
-              fontWeight: '700',
-              cursor: exporting ? 'wait' : 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              boxShadow: '0 2px 6px rgba(30, 86, 160, 0.25)',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
-            <span>{exporting ? 'Preparing download...' : 'Export CSV'}</span>
-          </button>
-        </div>
-      </div>
+            <button
+              onClick={handleExportCsv}
+              disabled={exporting || loading}
+              className="pf-admin-btn pf-admin-btn-primary"
+              style={{ cursor: exporting ? 'wait' : undefined }}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span>{exporting ? 'Preparing download...' : 'Export CSV'}</span>
+            </button>
+          </>
+        }
+      />
 
       {/* Report Module Tabs */}
       <div style={{ display: 'inline-flex', padding: '4px', background: '#F1F5F9', borderRadius: '12px', border: '1px solid #E2E8F0', gap: '4px', marginBottom: '20px', flexWrap: 'wrap' }}>

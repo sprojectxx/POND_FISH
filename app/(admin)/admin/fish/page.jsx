@@ -7,7 +7,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton } from '@/components/ui';
+import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
 // Cloudflare Edge Cache CDN normalizer
 const FISH_CDN_BASE = 'https://pondfish-cdn.sprojectxx.workers.dev/fish-assets';
@@ -381,7 +381,7 @@ export default function AdminFishPage() {
   };
 
   return (
-    <div style={{ maxWidth: '1400px', margin: '0 auto', color: '#0F2C59' }}>
+    <div className="pf-admin-page-shell">
       <AdminSubNav
         tabs={[
           { label: 'Fish Varieties & Stock', href: '/admin/fish', exact: true },
@@ -390,144 +390,110 @@ export default function AdminFishPage() {
         ]}
       />
 
-      {/* Hero Header */}
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: '20px',
-        flexWrap: 'wrap',
-        gap: '16px',
-      }}>
-        <div>
-          <h1 style={{ fontSize: '26px', fontWeight: '900', letterSpacing: '-0.03em', margin: 0, color: '#0F2C59' }}>
-            Fish Varieties & Inventory
-          </h1>
-        </div>
+      <AdminPageHeader
+        title="Fish Varieties & Inventory"
+        actions={
+          <div className="pf-admin-fish-actions-row" style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+            {/* View Toggle: Cards vs Table */}
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                height: '38px',
+                boxSizing: 'border-box',
+                background: '#FFFFFF',
+                border: '1px solid #CBD5E1',
+                borderRadius: '8px',
+                padding: '3px',
+                boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  height: '30px',
+                  padding: '0 12px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  background: viewMode === 'grid' ? '#1E56A0' : 'transparent',
+                  color: viewMode === 'grid' ? '#FFFFFF' : '#64748B',
+                  fontWeight: viewMode === 'grid' ? '700' : '600',
+                  fontSize: '12.5px',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+                title="Showcase Cards View"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3" y="3" width="7" height="7" />
+                  <rect x="14" y="3" width="7" height="7" />
+                  <rect x="14" y="14" width="7" height="7" />
+                  <rect x="3" y="14" width="7" height="7" />
+                </svg>
+                <span>Showcase Cards</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  height: '30px',
+                  padding: '0 12px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  background: viewMode === 'table' ? '#1E56A0' : 'transparent',
+                  color: viewMode === 'table' ? '#FFFFFF' : '#64748B',
+                  fontWeight: viewMode === 'table' ? '700' : '600',
+                  fontSize: '12.5px',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+                title="Dense Table View"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="8" y1="6" x2="21" y2="6" />
+                  <line x1="8" y1="12" x2="21" y2="12" />
+                  <line x1="8" y1="18" x2="21" y2="18" />
+                  <line x1="3" y1="6" x2="3.01" y2="6" />
+                  <line x1="3" y1="12" x2="3.01" y2="12" />
+                  <line x1="3" y1="18" x2="3.01" y2="18" />
+                </svg>
+                <span>Table</span>
+              </button>
+            </div>
 
-        <div className="pf-admin-fish-actions-row" style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-          {/* View Toggle: Cards vs Table */}
-          <div
-            style={{
-              display: 'inline-flex',
-              background: '#FFFFFF',
-              border: '1px solid #CBD5E1',
-              borderRadius: '10px',
-              padding: '3px',
-              boxShadow: '0 2px 6px rgba(15, 44, 89, 0.04)',
-            }}
-          >
             <button
-              type="button"
-              onClick={() => setViewMode('grid')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '7px 14px',
-                borderRadius: '7px',
-                border: 'none',
-                background: viewMode === 'grid' ? '#1E56A0' : 'transparent',
-                color: viewMode === 'grid' ? '#FFFFFF' : '#64748B',
-                fontWeight: viewMode === 'grid' ? '700' : '600',
-                fontSize: '12.5px',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-              }}
-              title="Showcase Cards View"
+              onClick={fetchData}
+              className="pf-admin-btn pf-admin-btn-secondary"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="3" width="7" height="7" />
-                <rect x="14" y="3" width="7" height="7" />
-                <rect x="14" y="14" width="7" height="7" />
-                <rect x="3" y="14" width="7" height="7" />
+                <polyline points="23 4 23 10 17 10" />
+                <polyline points="1 20 1 14 7 14" />
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
               </svg>
-              <span>Showcase Cards</span>
+              <span>Refresh</span>
             </button>
+
             <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '7px 14px',
-                borderRadius: '7px',
-                border: 'none',
-                background: viewMode === 'table' ? '#1E56A0' : 'transparent',
-                color: viewMode === 'table' ? '#FFFFFF' : '#64748B',
-                fontWeight: viewMode === 'table' ? '700' : '600',
-                fontSize: '12.5px',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-              }}
-              title="Dense Table View"
+              id="btn-create-fish"
+              onClick={openCreateModal}
+              className="pf-admin-btn pf-admin-btn-primary"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <line x1="8" y1="6" x2="21" y2="6" />
-                <line x1="8" y1="12" x2="21" y2="12" />
-                <line x1="8" y1="18" x2="21" y2="18" />
-                <line x1="3" y1="6" x2="3.01" y2="6" />
-                <line x1="3" y1="12" x2="3.01" y2="12" />
-                <line x1="3" y1="18" x2="3.01" y2="18" />
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
               </svg>
-              <span>Table</span>
+              <span>Add New Fish</span>
             </button>
           </div>
-
-          <button
-            onClick={fetchData}
-            style={{
-              background: '#FFFFFF',
-              border: '1px solid #CBD5E1',
-              color: '#1E56A0',
-              padding: '9px 16px',
-              borderRadius: '10px',
-              fontSize: '13px',
-              fontWeight: '700',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              boxShadow: '0 2px 6px rgba(15, 44, 89, 0.04)',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="23 4 23 10 17 10" />
-              <polyline points="1 20 1 14 7 14" />
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-            </svg>
-            <span>Refresh</span>
-          </button>
-
-          <button
-            id="btn-create-fish"
-            onClick={openCreateModal}
-            style={{
-              background: '#1E56A0',
-              border: 'none',
-              color: '#FFFFFF',
-              padding: '9px 20px',
-              borderRadius: '10px',
-              fontSize: '13px',
-              fontWeight: '700',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              boxShadow: '0 3px 10px rgba(30, 86, 160, 0.28)',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-            <span>Add New Fish</span>
-          </button>
-        </div>
-      </div>
+        }
+      />
 
       {/* Alerts */}
       {errorMsg && (

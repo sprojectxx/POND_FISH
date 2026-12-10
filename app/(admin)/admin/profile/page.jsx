@@ -9,7 +9,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { AdminSubNav } from '@/components/ui';
+import { AdminSubNav, AdminPageHeader } from '@/components/ui';
 
 export default function AdminProfilePage() {
   const [profile, setProfile] = useState(null);
@@ -44,16 +44,8 @@ export default function AdminProfilePage() {
     loadProfile();
   }, []);
 
-  if (loading) {
-    return (
-      <div style={{ maxWidth: '1400px', margin: '0 auto', color: '#64748B', fontSize: '13px', padding: '36px', textAlign: 'center' }}>
-        Loading administrator profile...
-      </div>
-    );
-  }
-
   return (
-    <div style={{ maxWidth: '1400px', margin: '0 auto', color: '#0F2C59', width: '100%', minWidth: 0, boxSizing: 'border-box' }}>
+    <div className="pf-admin-page-shell">
       <AdminSubNav
         tabs={[
           { label: 'Store Operations', href: '/admin/settings', exact: true },
@@ -65,30 +57,12 @@ export default function AdminProfilePage() {
         ]}
       />
 
-      {/* Page Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '14px' }}>
-        <div>
-          <h1 style={{ fontSize: '24px', fontWeight: '800', letterSpacing: '-0.02em', margin: 0, color: '#0F2C59' }}>
-            Administrator Profile
-          </h1>
-        </div>
-        <div>
+      <AdminPageHeader
+        title="Administrator Profile"
+        actions={
           <Link
             href="/admin/security"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              background: '#1E56A0',
-              color: '#FFFFFF',
-              textDecoration: 'none',
-              padding: '8px 16px',
-              borderRadius: '8px',
-              fontSize: '13px',
-              fontWeight: '700',
-              boxShadow: '0 2px 6px rgba(30, 86, 160, 0.25)',
-              transition: 'all 0.15s ease',
-            }}
+            className="pf-admin-btn pf-admin-btn-primary"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
@@ -96,8 +70,27 @@ export default function AdminProfilePage() {
             </svg>
             <span>Manage Credentials</span>
           </Link>
+        }
+      />
+
+      {loading && (
+        <div aria-busy="true" aria-label="Loading administrator profile" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '16px', padding: '28px', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '20px' }}>
+              <div className="pf-admin-shimmer" style={{ width: '56px', height: '56px', borderRadius: '14px' }} />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div className="pf-admin-shimmer" style={{ width: '180px', height: '18px' }} />
+                <div className="pf-admin-shimmer" style={{ width: '220px', height: '13px' }} />
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
+              <div className="pf-admin-shimmer" style={{ height: '64px', borderRadius: '10px' }} />
+              <div className="pf-admin-shimmer" style={{ height: '64px', borderRadius: '10px' }} />
+              <div className="pf-admin-shimmer" style={{ height: '64px', borderRadius: '10px' }} />
+            </div>
+          </div>
         </div>
-      </div>
+      )}
 
       {error && (
         <div style={{

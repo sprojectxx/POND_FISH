@@ -8,7 +8,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { StatusBadge } from '@/components/ui';
+import { StatusBadge, AdminPageHeader } from '@/components/ui';
 import { getAdminLoginUrl, isPortalSubdomain } from '@/lib/portal-routing';
 
 export default function AdminDashboardPage() {
@@ -84,47 +84,28 @@ export default function AdminDashboardPage() {
   };
 
   return (
-    <div style={{ maxWidth: '1400px', margin: '0 auto', color: '#0F2C59' }}>
-      {/* Page Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '28px', flexWrap: 'wrap', gap: '16px' }}>
-        <div>
-          <h1 style={{ fontSize: '28px', fontWeight: '800', margin: 0, color: '#0F2C59', letterSpacing: '-0.02em' }}>
-            Dashboard
-          </h1>
-        </div>
-
-        {/* Right-Aligned Dropdown Filter & Refresh */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <div style={{ position: 'relative' }}>
-            <button
-              onClick={() => setDropdownOpen(!dropdownOpen)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                background: '#FFFFFF',
-                border: '1px solid #CBD5E1',
-                borderRadius: '8px',
-                padding: '8px 14px',
-                fontSize: '13px',
-                fontWeight: '700',
-                color: '#0F2C59',
-                cursor: 'pointer',
-                boxShadow: '0 1px 3px rgba(15, 44, 89, 0.04)',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#1E56A0" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-                <line x1="16" y1="2" x2="16" y2="6"/>
-                <line x1="8" y1="2" x2="8" y2="6"/>
-                <line x1="3" y1="10" x2="21" y2="10"/>
-              </svg>
-              <span>{PERIOD_LABELS[period] || 'Filter Period'}</span>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#64748B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="6 9 12 15 18 9"/>
-              </svg>
-            </button>
+    <div className="pf-admin-page-shell">
+      <AdminPageHeader
+        title="Dashboard"
+        variant="dashboard"
+        actions={
+          <>
+            <div style={{ position: 'relative' }}>
+              <button
+                onClick={() => setDropdownOpen(!dropdownOpen)}
+                className="pf-admin-btn pf-admin-btn-secondary"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#1E56A0" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                  <line x1="16" y1="2" x2="16" y2="6"/>
+                  <line x1="8" y1="2" x2="8" y2="6"/>
+                  <line x1="3" y1="10" x2="21" y2="10"/>
+                </svg>
+                <span>{PERIOD_LABELS[period] || 'Filter Period'}</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#64748B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="6 9 12 15 18 9"/>
+                </svg>
+              </button>
 
             {dropdownOpen && (
               <div
@@ -255,43 +236,34 @@ export default function AdminDashboardPage() {
             )}
           </div>
 
-          <button
-            onClick={() => fetchMetrics(period, customFrom, customTo)}
-            title="Refresh Metrics"
-            style={{
-              background: '#FFFFFF',
-              border: '1px solid #CBD5E1',
-              borderRadius: '8px',
-              color: '#1E56A0',
-              cursor: 'pointer',
-              padding: '8px 12px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 1px 3px rgba(15, 44, 89, 0.04)',
-            }}
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              style={{
-                transition: 'transform 0.3s ease',
-                transform: loading ? 'rotate(180deg)' : 'none',
-              }}
+            <button
+              onClick={() => fetchMetrics(period, customFrom, customTo)}
+              title="Refresh Metrics"
+              className="pf-admin-btn pf-admin-btn-secondary"
+              style={{ padding: '0 12px', color: '#1E56A0' }}
             >
-              <polyline points="23 4 23 10 17 10" />
-              <polyline points="1 20 1 14 7 14" />
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-            </svg>
-          </button>
-        </div>
-      </div>
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                style={{
+                  transition: 'transform 0.3s ease',
+                  transform: loading ? 'rotate(180deg)' : 'none',
+                }}
+              >
+                <polyline points="23 4 23 10 17 10" />
+                <polyline points="1 20 1 14 7 14" />
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+              </svg>
+            </button>
+          </>
+        }
+      />
 
       {/* Error Banner */}
       {error && (

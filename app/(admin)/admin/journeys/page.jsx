@@ -8,6 +8,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { AdminPageHeader } from '@/components/ui';
 
 export default function AdminJourneysPage() {
   const [journeys, setJourneys] = useState([]);
@@ -365,7 +366,68 @@ export default function AdminJourneysPage() {
   const publishedCount = journeys.filter((j) => j.published_to_customer && !j.customer_tracking_closed_at).length;
 
   return (
-    <div style={{ color: '#0F2C59', maxWidth: '1400px', margin: '0 auto', paddingBottom: '40px' }}>
+    <div className="pf-admin-page-shell" style={{ paddingBottom: '40px' }}>
+      <AdminPageHeader
+        title="Live Delivery Truck & GPS"
+        actions={
+          <>
+            {/* Live WebSocket Sync Pill */}
+            <div
+              className="pf-admin-status-pill"
+              style={{
+                borderRadius: '20px',
+                background: wsConnected ? '#ECFDF5' : '#F1F5F9',
+                border: `1px solid ${wsConnected ? '#A7F3D0' : '#CBD5E1'}`,
+                color: wsConnected ? '#065F46' : '#64748B',
+              }}
+            >
+              <span style={{
+                width: '8px',
+                height: '8px',
+                borderRadius: '50%',
+                background: wsConnected ? '#10B981' : '#94A3B8',
+                boxShadow: wsConnected ? '0 0 8px rgba(16, 185, 129, 0.6)' : 'none',
+              }} />
+              <span>{wsConnected ? 'Telemetry Stream Live' : 'Connecting Stream...'}</span>
+            </div>
+
+            <button
+              onClick={fetchJourneys}
+              disabled={loading}
+              className="pf-admin-btn pf-admin-btn-secondary"
+            >
+              <svg
+                className={loading ? 'pf-animate-spin' : ''}
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <polyline points="23 4 23 10 17 10" />
+                <polyline points="1 20 1 14 7 14" />
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+              </svg>
+              <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
+            </button>
+
+            <button
+              onClick={() => setShowCreateModal(true)}
+              className="pf-admin-btn pf-admin-btn-primary"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>Create Journey</span>
+            </button>
+          </>
+        }
+      />
+
       {/* Toast Notifications */}
       {successMsg && (
         <div style={{
@@ -418,105 +480,6 @@ export default function AdminJourneysPage() {
           <button onClick={() => setError(null)} style={{ background: 'none', border: 'none', color: '#991B1B', cursor: 'pointer', fontSize: '18px', lineHeight: '1' }}>×</button>
         </div>
       )}
-
-      {/* Page Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '14px' }}>
-        <div>
-          <h1 style={{ fontSize: '26px', fontWeight: '800', color: '#0F2C59', margin: 0, letterSpacing: '-0.02em' }}>
-            Live Delivery Truck &amp; GPS
-          </h1>
-        </div>
-
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-          {/* Live WebSocket Sync Pill */}
-          <div style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '7px',
-            padding: '6px 14px',
-            borderRadius: '20px',
-            background: wsConnected ? '#ECFDF5' : '#F1F5F9',
-            border: `1px solid ${wsConnected ? '#A7F3D0' : '#CBD5E1'}`,
-            fontSize: '12px',
-            fontWeight: '700',
-            color: wsConnected ? '#065F46' : '#64748B',
-          }}>
-            <span style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              background: wsConnected ? '#10B981' : '#94A3B8',
-              boxShadow: wsConnected ? '0 0 8px rgba(16, 185, 129, 0.6)' : 'none',
-            }} />
-            <span>{wsConnected ? 'Telemetry Stream Live' : 'Connecting Stream...'}</span>
-          </div>
-
-          <button
-            onClick={fetchJourneys}
-            disabled={loading}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              height: '38px',
-              padding: '0 16px',
-              borderRadius: '8px',
-              border: '1px solid #CBD5E1',
-              background: '#FFFFFF',
-              color: '#0F2C59',
-              fontSize: '13px',
-              fontWeight: '700',
-              cursor: loading ? 'not-allowed' : 'pointer',
-              boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)',
-              transition: 'all 0.15s ease',
-              opacity: loading ? 0.75 : 1,
-            }}
-          >
-            <svg
-              className={loading ? 'pf-animate-spin' : ''}
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="23 4 23 10 17 10" />
-              <polyline points="1 20 1 14 7 14" />
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-            </svg>
-            <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
-          </button>
-
-          <button
-            onClick={() => setShowCreateModal(true)}
-            style={{
-              background: '#1E56A0',
-              color: '#FFFFFF',
-              border: 'none',
-              padding: '0 20px',
-              height: '38px',
-              borderRadius: '8px',
-              fontWeight: '700',
-              fontSize: '13.5px',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              boxShadow: '0 2px 6px rgba(30, 86, 160, 0.25)',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="12" y1="5" x2="12" y2="19"/>
-              <line x1="5" y1="12" x2="19" y2="12"/>
-            </svg>
-            <span>Create Journey</span>
-          </button>
-        </div>
-      </div>
 
       {/* Overview Metric Cards */}
       <div className="pf-admin-metrics-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '24px' }}>
