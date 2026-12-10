@@ -143,6 +143,20 @@ export default function AdminReportsPage() {
         actions={
           <>
             <button
+              onClick={handleExportCsv}
+              disabled={exporting || loading}
+              className="pf-admin-btn pf-admin-btn-primary"
+              style={{ cursor: exporting ? 'wait' : undefined }}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span>{exporting ? 'Preparing download...' : 'Export CSV'}</span>
+            </button>
+
+            <button
               onClick={() => fetchReport(activeTab, period, customFrom, customTo, page, limit)}
               disabled={loading}
               className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh"
@@ -163,20 +177,6 @@ export default function AdminReportsPage() {
                 <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
               </svg>
               <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
-            </button>
-
-            <button
-              onClick={handleExportCsv}
-              disabled={exporting || loading}
-              className="pf-admin-btn pf-admin-btn-primary"
-              style={{ cursor: exporting ? 'wait' : undefined }}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
-              <span>{exporting ? 'Preparing download...' : 'Export CSV'}</span>
             </button>
           </>
         }

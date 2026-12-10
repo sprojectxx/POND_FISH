@@ -461,6 +461,17 @@ export default function AdminNotificationsPage() {
         actions={
           <>
             <button
+              id="btn-compose-notification"
+              onClick={handleOpenComposerNew}
+              className="pf-admin-btn pf-admin-btn-primary"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>Compose Notification</span>
+            </button>
+            <button
               id="btn-refresh-notifications"
               onClick={() => (activeTab === 'broadcasts' ? fetchBroadcasts(broadcastPagination.page) : fetchInboxNotifications(inboxPagination.page))}
               disabled={loading}
@@ -483,70 +494,53 @@ export default function AdminNotificationsPage() {
               </svg>
               <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
             </button>
-            <button
-              id="btn-compose-notification"
-              onClick={handleOpenComposerNew}
-              className="pf-admin-btn pf-admin-btn-primary"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <line x1="12" y1="5" x2="12" y2="19"/>
-                <line x1="5" y1="12" x2="19" y2="12"/>
-              </svg>
-              <span>Compose Notification</span>
-            </button>
           </>
         }
       />
 
       {/* KPI Metric Summary Cards */}
       <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: '16px',
-          marginBottom: '24px',
-        }}
+        className="pf-admin-metrics-grid pf-admin-kpi-row"
+        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}
       >
-        <div style={{ background: '#FFFFFF', borderRadius: '16px', padding: '20px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)' }}>
-          <div style={{ fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#64748B' }}>Total Broadcasts</div>
-          <div style={{ fontSize: '28px', fontWeight: '800', color: '#0F2C59', marginTop: '6px' }}>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">Total Broadcasts</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#0F2C59' }}>
             {broadcastCounts.total_count}
           </div>
           <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>All campaigns &amp; drafts</div>
         </div>
 
-        <div style={{ background: '#FFFFFF', borderRadius: '16px', padding: '20px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)' }}>
-          <div style={{ fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#64748B' }}>Scheduled Queued</div>
-          <div style={{ fontSize: '28px', fontWeight: '800', color: '#4338CA', marginTop: '6px' }}>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">Scheduled Queued</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#4338CA' }}>
             {broadcastCounts.scheduled_count}
           </div>
           <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>Awaiting target time</div>
         </div>
 
-        <div style={{ background: '#FFFFFF', borderRadius: '16px', padding: '20px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)' }}>
-          <div style={{ fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#64748B' }}>Drafts</div>
-          <div style={{ fontSize: '28px', fontWeight: '800', color: '#64748B', marginTop: '6px' }}>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">Drafts</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#64748B' }}>
             {broadcastCounts.draft_count}
           </div>
           <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>Editable pre-dispatch</div>
         </div>
 
-        <div style={{ background: '#FFFFFF', borderRadius: '16px', padding: '20px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)' }}>
-          <div style={{ fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#64748B' }}>Successfully Sent</div>
-          <div style={{ fontSize: '28px', fontWeight: '800', color: '#059669', marginTop: '6px' }}>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">Successfully Sent</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#059669' }}>
             {broadcastCounts.sent_count}
           </div>
           <div style={{ fontSize: '12px', color: '#065F46', marginTop: '4px', fontWeight: '500' }}>100% delivered</div>
         </div>
 
-        <div style={{ background: '#FFFFFF', borderRadius: '16px', padding: '20px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)' }}>
-          <div style={{ fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#64748B' }}>Failures / Partial</div>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">Failures / Partial</div>
           <div
+            className="pf-admin-kpi-value"
             style={{
-              fontSize: '28px',
-              fontWeight: '800',
               color: broadcastCounts.failed_count + broadcastCounts.partially_failed_count > 0 ? '#DC2626' : '#64748B',
-              marginTop: '6px',
             }}
           >
             {broadcastCounts.failed_count + broadcastCounts.partially_failed_count}

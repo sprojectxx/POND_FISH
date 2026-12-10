@@ -193,6 +193,7 @@ export default function AdminTransactionsPage() {
 
       {/* Status Segmented Performance Ribbon */}
       <div
+        className="pf-admin-metrics-grid"
         style={{
           background: '#F8FAFC',
           border: '1px solid #E2E8F0',
@@ -200,7 +201,7 @@ export default function AdminTransactionsPage() {
           padding: '8px',
           marginBottom: '20px',
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
           gap: '8px',
           boxShadow: '0 2px 8px rgba(15, 44, 89, 0.04)',
         }}

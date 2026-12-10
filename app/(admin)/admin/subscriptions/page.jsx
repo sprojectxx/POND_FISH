@@ -440,27 +440,27 @@ export default function AdminCustomerSubscriptionsPage() {
       )}
 
       {/* KPI Highlight Summary Cards */}
-      <div className="pf-admin-metrics-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-        <div style={{ background: '#FFFFFF', padding: '18px 22px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.03)' }}>
-          <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '800', letterSpacing: '0.08em', textTransform: 'uppercase' }}>TOTAL CUSTOMERS</div>
-          <div style={{ fontSize: '28px', fontWeight: '900', color: '#0F2C59', marginTop: '4px' }}>{totalSubscribersCount}</div>
+      <div className="pf-admin-metrics-grid pf-admin-kpi-row" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">TOTAL CUSTOMERS</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#0F2C59' }}>{totalSubscribersCount}</div>
         </div>
 
-        <div style={{ background: '#FFFFFF', padding: '18px 22px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.03)' }}>
-          <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '800', letterSpacing: '0.08em', textTransform: 'uppercase' }}>ACTIVE SUBSCRIBERS</div>
-          <div style={{ fontSize: '28px', fontWeight: '900', color: '#10B981', marginTop: '4px' }}>{activeSubscribersCount}</div>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">ACTIVE SUBSCRIBERS</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#10B981' }}>{activeSubscribersCount}</div>
         </div>
 
-        <div style={{ background: '#FFFFFF', padding: '18px 22px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.03)' }}>
-          <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '800', letterSpacing: '0.08em', textTransform: 'uppercase' }}>TOTAL WALLET CREDIT</div>
-          <div style={{ fontSize: '28px', fontWeight: '900', color: '#059669', marginTop: '4px' }}>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">TOTAL WALLET CREDIT</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#059669' }}>
             ₹{totalWalletCreditSum.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
           </div>
         </div>
 
-        <div style={{ background: '#FFFFFF', padding: '18px 22px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.03)' }}>
-          <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '800', letterSpacing: '0.08em', textTransform: 'uppercase' }}>EXPIRED / INACTIVE</div>
-          <div style={{ fontSize: '28px', fontWeight: '900', color: '#D97706', marginTop: '4px' }}>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">EXPIRED / INACTIVE</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#D97706' }}>
             {expiredSubscribersCount + noPlanSubscribersCount}
           </div>
         </div>

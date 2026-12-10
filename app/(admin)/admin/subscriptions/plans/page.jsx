@@ -315,6 +315,18 @@ export default function AdminSubscriptionPlansPage() {
         actions={
           <>
             <button
+              id="btn-create-plan"
+              onClick={openCreateModal}
+              className="pf-admin-btn pf-admin-btn-primary"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>Create Subscription Plan</span>
+            </button>
+
+            <button
               onClick={fetchPlans}
               disabled={loading}
               className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh"
@@ -336,29 +348,15 @@ export default function AdminSubscriptionPlansPage() {
               </svg>
               <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
             </button>
-
-            <button
-              id="btn-create-plan"
-              onClick={openCreateModal}
-              className="pf-admin-btn pf-admin-btn-primary"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <line x1="12" y1="5" x2="12" y2="19"/>
-                <line x1="5" y1="12" x2="19" y2="12"/>
-              </svg>
-              <span>Create Subscription Plan</span>
-            </button>
           </>
         }
       />
 
       {/* Overview Metric Cards */}
-      <div className="pf-admin-metrics-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-        <div style={{ background: '#FFFFFF', padding: '20px 22px', borderRadius: '14px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)' }}>
-          <div style={{ fontSize: '11.5px', fontWeight: '800', color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>
-            Total Plans
-          </div>
-          <div style={{ fontSize: '28px', fontWeight: '800', color: '#0F2C59' }}>
+      <div className="pf-admin-metrics-grid pf-admin-kpi-row" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">Total Plans</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#0F2C59' }}>
             {plans.length}
           </div>
           <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
@@ -366,11 +364,9 @@ export default function AdminSubscriptionPlansPage() {
           </div>
         </div>
 
-        <div style={{ background: '#FFFFFF', padding: '20px 22px', borderRadius: '14px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)' }}>
-          <div style={{ fontSize: '11.5px', fontWeight: '800', color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>
-            Active Plans
-          </div>
-          <div style={{ fontSize: '28px', fontWeight: '800', color: '#10B981' }}>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">Active Plans</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#10B981' }}>
             {activePlansCount}
           </div>
           <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
@@ -378,11 +374,9 @@ export default function AdminSubscriptionPlansPage() {
           </div>
         </div>
 
-        <div style={{ background: '#FFFFFF', padding: '20px 22px', borderRadius: '14px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)' }}>
-          <div style={{ fontSize: '11.5px', fontWeight: '800', color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>
-            Active Subscribers
-          </div>
-          <div style={{ fontSize: '28px', fontWeight: '800', color: '#0284C7' }}>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">Active Subscribers</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#0284C7' }}>
             {totalSubscribers}
           </div>
           <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
@@ -390,11 +384,9 @@ export default function AdminSubscriptionPlansPage() {
           </div>
         </div>
 
-        <div style={{ background: '#FFFFFF', padding: '20px 22px', borderRadius: '14px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)' }}>
-          <div style={{ fontSize: '11.5px', fontWeight: '800', color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>
-            Plan Quota Window
-          </div>
-          <div style={{ fontSize: '28px', fontWeight: '800', color: '#0F2C59' }}>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">Plan Quota Window</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#0F2C59' }}>
             30 Days
           </div>
           <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
