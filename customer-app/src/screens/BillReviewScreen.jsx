@@ -27,6 +27,13 @@ import { colors } from '../theme/colors';
 import { api } from '../services/api';
 import { resolveImageUri } from '../utils/image-validator';
 import RazorpayCheckout from 'react-native-razorpay';
+import {
+  buildRazorpayCheckoutOptions,
+  getRazorpayErrorMessage,
+  isRazorpayCancelledError,
+  isRazorpayTestKey,
+  resolveCustomerPrefill,
+} from '../utils/razorpay-helper';
 
 function toNum(val, fallback = 0) {
   if (val === null || val === undefined || val === '') return fallback;
@@ -178,15 +185,20 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
           return;
         }
 
-        const razorpayOptions = {
+        const customerProfile = await resolveCustomerPrefill(api);
+        if (!isMountedRef.current) return;
+
+        const isTestMode = isRazorpayTestKey(orderData.keyId);
+        const razorpayOptions = buildRazorpayCheckoutOptions({
+          orderData,
           description: `PondFish Bill #${billNumber || (scanId ? scanId.slice(0, 8) : 'Catch')}`,
-          currency: orderData.currency || 'INR',
-          key: orderData.keyId,
-          amount: orderData.amount || Math.round(finalPayableAmt * 100),
           name: 'PondFish',
-          order_id: orderData.orderId,
-          theme: { color: colors.accent || '#007A78' },
-        };
+          amountPaise: orderData.amount || Math.round(finalPayableAmt * 100),
+          currency: orderData.currency || 'INR',
+          themeColor: colors.accent || '#007A78',
+          customerProfile,
+          notes: { flow: 'PHYSICAL_BILL_SCAN', billId: scanId },
+        });
 
         let paymentData;
         try {
@@ -194,12 +206,15 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
         } catch (payErr) {
           if (!isMountedRef.current) return;
           console.warn('[TRANSACTION COMMIT] Razorpay payment cancelled or failed:', payErr);
-          const isCancelled = payErr?.code === 0 || payErr?.description?.toLowerCase()?.includes('cancel');
+          const isCancelled = isRazorpayCancelledError(payErr);
           Alert.alert(
             isCancelled ? 'Payment Cancelled' : 'Payment Failed',
             isCancelled
               ? 'Payment was cancelled. Your transaction has not been confirmed.'
-              : (payErr?.description || 'Payment could not be completed. Please try again.')
+              : getRazorpayErrorMessage(payErr, {
+                  isTestMode,
+                  fallback: 'Payment could not be completed. Please try again.',
+                })
           );
           if (isMountedRef.current) setCommitting(false);
           return;

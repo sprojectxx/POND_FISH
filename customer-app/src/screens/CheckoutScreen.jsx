@@ -21,6 +21,13 @@ import { api } from '../services/api';
 import { Support } from '../theme/tokens';
 import OptimizedFishImage from '../components/OptimizedFishImage';
 import RazorpayCheckout from 'react-native-razorpay';
+import {
+  buildRazorpayCheckoutOptions,
+  getRazorpayErrorMessage,
+  isRazorpayCancelledError,
+  isRazorpayTestKey,
+  resolveCustomerPrefill,
+} from '../utils/razorpay-helper';
 
 export default function CheckoutScreen({ routeParams = {}, onNavigate, onCartUpdated }) {
   const [loading, setLoading] = useState(true);
@@ -121,34 +128,35 @@ export default function CheckoutScreen({ routeParams = {}, onNavigate, onCartUpd
         }
 
         const orderData = orderRes.data;
-        const razorpayOptions = {
+        const customerProfile = await resolveCustomerPrefill(api);
+        if (!isMountedRef.current) return;
+
+        const isTestMode = isRazorpayTestKey(orderData.keyId);
+        const razorpayOptions = buildRazorpayCheckoutOptions({
+          orderData,
           description: 'PondFish Store Pickup Reservation',
-          image: 'https://pondfish.in/favicon.ico',
-          currency: orderData.currency || 'INR',
-          key: orderData.keyId,
-          amount: orderData.amount,
           name: 'PondFish',
-          order_id: orderData.orderId,
-          theme: { color: '#1E56A0' },
-        };
+          amountPaise: orderData.amount,
+          currency: orderData.currency || 'INR',
+          themeColor: '#1E56A0',
+          customerProfile,
+          notes: { flow: 'BOOKING_CHECKOUT' },
+        });
 
         let razorpayResponse;
         try {
           razorpayResponse = await RazorpayCheckout.open(razorpayOptions);
         } catch (payErr) {
           if (!isMountedRef.current) return;
-          const isCancelled =
-            payErr?.code === 0 ||
-            (typeof payErr?.description === 'string' &&
-              (payErr.description.toLowerCase().includes('cancelled') ||
-                payErr.description.toLowerCase().includes('canceled')));
-
-          if (isCancelled) {
+          if (isRazorpayCancelledError(payErr)) {
             Alert.alert('Payment Cancelled', 'Payment was cancelled. Your booking has not been confirmed.');
           } else {
             Alert.alert(
               'Payment Failed',
-              payErr?.description || payErr?.message || 'Payment processing failed. Please try again.'
+              getRazorpayErrorMessage(payErr, {
+                isTestMode,
+                fallback: 'Payment processing failed. Please try again.',
+              })
             );
           }
           setSubmitting(false);
@@ -261,7 +269,8 @@ export default function CheckoutScreen({ routeParams = {}, onNavigate, onCartUpd
       acc + Number(i.subscriptionCoveredKg ?? 0) * Number(i.effectivePrice ?? i.unitPrice ?? 0),
     0
   );
-  const totalSavings = quotaSavings + subCreditUsed;
+  // Quota unlocks covered weight which is paid via subscription wallet credit; avoid double-counting both.
+  const totalSavings = subCreditUsed > 0 ? subCreditUsed : quotaSavings;
 
   const remainingWeeklyKg = Number(subscription.remainingWeeklyKg ?? 0);
   const weeklyLimitKg = Number(subscription.weeklyLimitKg ?? 0);
@@ -476,7 +485,7 @@ export default function CheckoutScreen({ routeParams = {}, onNavigate, onCartUpd
                       {cItem.name}: {covKg} kg covered by quota
                     </Text>
                     <Text style={styles.ledgerLineSavings}>
-                      -₹{(covKg * eff).toFixed(2)}
+                      ₹{(covKg * eff).toFixed(2)} covered
                     </Text>
                   </View>
                 );
@@ -525,20 +534,15 @@ export default function CheckoutScreen({ routeParams = {}, onNavigate, onCartUpd
             <Text style={styles.billRowVal}>₹{Number(summary.subtotal ?? 0).toFixed(2)}</Text>
           </View>
 
-          {subscription.active && quotaSavings > 0 && (
+          {subscription.active && (subCreditUsed > 0 || quotaSavings > 0) && (
             <View style={styles.billRow}>
-              <Text style={styles.billRowLabel}>Subscription Quota Benefit</Text>
-              <Text style={[styles.billRowVal, { color: '#0284C7' }]}>
-                -₹{quotaSavings.toFixed(2)}
+              <Text style={styles.billRowLabel}>
+                {subCreditUsed > 0
+                  ? `Subscription Wallet Credit${totalCoveredKg > 0 ? ` (${totalCoveredKg} kg quota)` : ''}`
+                  : 'Subscription Quota Benefit'}
               </Text>
-            </View>
-          )}
-
-          {subscription.active && subCreditUsed > 0 && (
-            <View style={styles.billRow}>
-              <Text style={styles.billRowLabel}>Subscription Wallet Credit</Text>
               <Text style={[styles.billRowVal, { color: '#0284C7' }]}>
-                -₹{subCreditUsed.toFixed(2)}
+                -₹{(subCreditUsed > 0 ? subCreditUsed : quotaSavings).toFixed(2)}
               </Text>
             </View>
           )}

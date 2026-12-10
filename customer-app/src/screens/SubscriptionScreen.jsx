@@ -23,6 +23,21 @@ import {
 import { colors } from '../theme/colors';
 import { api } from '../services/api';
 import RazorpayCheckout from 'react-native-razorpay';
+import {
+  buildRazorpayCheckoutOptions,
+  getRazorpayErrorMessage,
+  isRazorpayCancelledError,
+  isRazorpayTestKey,
+  resolveCustomerPrefill,
+} from '../utils/razorpay-helper';
+
+function formatBillingPeriodSuffix(validityDays) {
+  const days = Number(validityDays);
+  if (!Number.isFinite(days) || days <= 0) return '/ mo';
+  if (days >= 360) return '/ yr';
+  if (days >= 28 && days <= 31) return '/ mo';
+  return `/ ${days}d`;
+}
 
 export default function SubscriptionScreen({ routeParams = {}, onNavigate }) {
   const scrollViewRef = useRef(null);
@@ -188,31 +203,36 @@ export default function SubscriptionScreen({ routeParams = {}, onNavigate }) {
       }
 
       // 2. Open native Razorpay Checkout
-      const options = {
+      const customerProfile = await resolveCustomerPrefill(api);
+      if (!isMountedRef.current) return;
+
+      const isTestMode = isRazorpayTestKey(orderData.keyId);
+      const options = buildRazorpayCheckoutOptions({
+        orderData,
         description: `Subscription: ${selectedPlan.title}`,
-        image: 'https://pondfish.in/favicon.ico',
-        currency: orderData.currency || 'INR',
-        key: orderData.keyId,
-        amount: orderData.amountPaise || Math.round((orderData.amount || 0) * 100),
         name: 'PondFish Subscription',
-        order_id: orderData.orderId,
-        theme: { color: colors.accent || '#007A78' },
-      };
+        amountPaise: orderData.amountPaise || Math.round((orderData.amount || 0) * 100),
+        currency: orderData.currency || 'INR',
+        themeColor: colors.accent || '#007A78',
+        customerProfile,
+        notes: { flow: 'SUBSCRIPTION_PURCHASE', planId: selectedPlan.id },
+      });
 
       let razorpayResponse;
       try {
         razorpayResponse = await RazorpayCheckout.open(options);
       } catch (payErr) {
         if (!isMountedRef.current) return;
-        const isCancelled = payErr?.code === 0 ||
-          (typeof payErr?.description === 'string' &&
-            (payErr.description.toLowerCase().includes('cancelled') ||
-             payErr.description.toLowerCase().includes('canceled')));
-
-        if (isCancelled) {
+        if (isRazorpayCancelledError(payErr)) {
           Alert.alert('Payment Cancelled', 'Subscription purchase was cancelled.');
         } else {
-          Alert.alert('Payment Failed', payErr?.description || payErr?.message || 'Subscription payment processing failed. Please try again.');
+          Alert.alert(
+            'Payment Failed',
+            getRazorpayErrorMessage(payErr, {
+              isTestMode,
+              fallback: 'Subscription payment processing failed. Please try again.',
+            })
+          );
         }
         setPurchasing(false);
         return;
@@ -559,17 +579,17 @@ export default function SubscriptionScreen({ routeParams = {}, onNavigate }) {
             </Text>
           </View>
 
-          {/* Cycle & Next auto-renew footer */}
+          {/* Cycle & Validity footer */}
           <View style={styles.heroFooterDivider} />
           <View style={styles.heroFooterRow}>
             <Text style={styles.heroFooterText}>
               Cycle: {hasActiveSub && sub?.startsAt && sub?.expiresAt
                 ? `${formatDate(sub.startsAt)} - ${formatDate(sub.expiresAt)}`
-                : '30-day period upon activation'}
+                : (plans[0]?.validityDays ? `${plans[0].validityDays}-day validity upon activation` : 'Active period upon purchase')}
             </Text>
             <Text style={styles.heroFooterText}>
               {hasActiveSub && sub?.expiresAt
-                ? `Next auto-renew: ${formatDate(sub.expiresAt)}`
+                ? `Valid until: ${formatDate(sub.expiresAt)}`
                 : 'Instant quota activation'}
             </Text>
           </View>
@@ -662,7 +682,7 @@ export default function SubscriptionScreen({ routeParams = {}, onNavigate }) {
                     </View>
                   )}
                   <Text style={styles.billedMonthlyText}>Billed {plan1.validityDays || 30}d</Text>
-                  <Text style={styles.tierPriceText}>₹{parseFloat(plan1.price || 0).toLocaleString('en-IN')} <Text style={styles.perMoText}>/ mo</Text></Text>
+                  <Text style={styles.tierPriceText}>₹{parseFloat(plan1.price || 0).toLocaleString('en-IN')} <Text style={styles.perMoText}>{formatBillingPeriodSuffix(plan1.validityDays)}</Text></Text>
                 </View>
 
                 <View style={styles.tierTitleRow}>
@@ -761,7 +781,7 @@ export default function SubscriptionScreen({ routeParams = {}, onNavigate }) {
                     </View>
                   )}
                   {!isPlan2Current && <Text style={styles.recommendedText}>Recommended</Text>}
-                  <Text style={styles.tierPriceText}>₹{parseFloat(plan2.price || 0).toLocaleString('en-IN')} <Text style={styles.perMoText}>/ mo</Text></Text>
+                  <Text style={styles.tierPriceText}>₹{parseFloat(plan2.price || 0).toLocaleString('en-IN')} <Text style={styles.perMoText}>{formatBillingPeriodSuffix(plan2.validityDays)}</Text></Text>
                 </View>
 
                 <View style={styles.tierTitleRow}>

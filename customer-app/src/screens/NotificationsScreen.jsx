@@ -36,6 +36,14 @@ const CATEGORIES = [
   { key: 'SYSTEM', label: 'System' },
 ];
 
+function formatNotificationMessage(message) {
+  if (typeof message !== 'string') return '';
+  return message.replace(
+    /with\s*₹?\s*(?:undefined|null|nan)\s*credit\s*balance/gi,
+    'with updated credit balance'
+  );
+}
+
 export default function NotificationsScreen({ routeParams = {}, onNavigate }) {
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [notifications, setNotifications] = useState([]);
@@ -217,7 +225,7 @@ export default function NotificationsScreen({ routeParams = {}, onNavigate }) {
           {isUnread && <View style={styles.unreadDot} />}
         </View>
 
-        <Text style={styles.cardMessage}>{item.message}</Text>
+        <Text style={styles.cardMessage}>{formatNotificationMessage(item.message)}</Text>
       </TouchableOpacity>
     );
   };

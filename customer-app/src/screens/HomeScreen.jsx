@@ -1113,7 +1113,7 @@ const DashboardBanners = React.memo(function DashboardBanners({ subData, trackin
               {subData.subscription.planTitle || 'Club Member'}: {subData.subscription.weeklyRemainingKg ?? 0} kg quota remaining
             </Text>
             <Text style={styles.quotaSubtitle}>
-              {subData.subscription.weeklyClaimedKg ?? 0} kg claimed • Resets in {subData.subscription.daysRemaining ?? '—'} days
+              {subData.subscription.weeklyUsedKg ?? subData.subscription.weeklyClaimedKg ?? 0} kg claimed • {subData.subscription.daysRemaining ?? '—'} days plan left
             </Text>
           </View>
           <View style={styles.rechargeBtn}>
