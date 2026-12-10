@@ -181,7 +181,7 @@ export default function AdminExceptionsPage() {
             <button
               onClick={fetchExceptions}
               disabled={loading}
-              className="pf-admin-btn pf-admin-btn-secondary"
+              className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh-alerts"
             >
               <svg
                 className={loading ? 'pf-animate-spin' : ''}

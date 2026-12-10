@@ -230,7 +230,7 @@ export default function AdminBookingsPage() {
             id="btn-refresh-bookings"
             onClick={() => fetchBookings(pagination.page)}
             disabled={loading}
-            className="pf-admin-btn pf-admin-btn-secondary"
+            className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh-records"
           >
             <svg
               width="14"

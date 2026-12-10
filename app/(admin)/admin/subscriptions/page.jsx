@@ -364,7 +364,7 @@ export default function AdminCustomerSubscriptionsPage() {
               if (selectedCustomerId) selectCustomer(selectedCustomerId);
             }}
             disabled={searching || loadingDetails}
-            className="pf-admin-btn pf-admin-btn-secondary"
+            className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh"
           >
             <svg
               className={searching ? 'pf-animate-spin' : ''}

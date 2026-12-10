@@ -207,7 +207,7 @@ export default function AdminCategoriesPage() {
           <>
             <button
               onClick={fetchCategories}
-              className="pf-admin-btn pf-admin-btn-secondary"
+              className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                 <polyline points="23 4 23 10 17 10" />
@@ -219,7 +219,7 @@ export default function AdminCategoriesPage() {
             <button
               id="btn-create-category"
               onClick={openCreateModal}
-              className="pf-admin-btn pf-admin-btn-primary"
+              className="pf-admin-btn pf-admin-btn-primary pf-admin-btn-sibling-cta"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <line x1="12" y1="5" x2="12" y2="19" />
@@ -270,22 +270,22 @@ export default function AdminCategoriesPage() {
 
       {/* KPI Cards */}
       <div
-        className="pf-admin-metrics-grid"
-        style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', marginBottom: '24px' }}
+        className="pf-admin-metrics-grid pf-admin-kpi-row"
+        style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}
       >
-        <div style={{ background: '#FFFFFF', padding: '16px 20px', borderRadius: '12px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.03)' }}>
-          <div style={{ fontSize: '12px', color: '#64748B', fontWeight: '600', letterSpacing: '0.04em' }}>TOTAL CATEGORIES</div>
-          <div style={{ fontSize: '26px', fontWeight: '800', color: '#0F2C59', marginTop: '4px' }}>{categories.length}</div>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">TOTAL CATEGORIES</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#0F2C59' }}>{categories.length}</div>
         </div>
-        <div style={{ background: '#FFFFFF', padding: '16px 20px', borderRadius: '12px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.03)' }}>
-          <div style={{ fontSize: '12px', color: '#64748B', fontWeight: '600', letterSpacing: '0.04em' }}>ACTIVE GROUPS</div>
-          <div style={{ fontSize: '26px', fontWeight: '800', color: '#10B981', marginTop: '4px' }}>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">ACTIVE GROUPS</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#10B981' }}>
             {categories.filter((c) => c.active !== false).length}
           </div>
         </div>
-        <div style={{ background: '#FFFFFF', padding: '16px 20px', borderRadius: '12px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.03)' }}>
-          <div style={{ fontSize: '12px', color: '#64748B', fontWeight: '600', letterSpacing: '0.04em' }}>TOTAL FISH VARIETIES</div>
-          <div style={{ fontSize: '26px', fontWeight: '800', color: '#1E56A0', marginTop: '4px' }}>{totalFishAssigned}</div>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">TOTAL FISH VARIETIES</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#1E56A0' }}>{totalFishAssigned}</div>
         </div>
       </div>
 

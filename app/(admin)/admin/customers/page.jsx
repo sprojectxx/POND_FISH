@@ -157,7 +157,7 @@ export default function AdminCustomersPage() {
           <button
             onClick={fetchCustomers}
             disabled={loading}
-            className="pf-admin-btn pf-admin-btn-secondary"
+            className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh"
           >
             <svg
               className={loading ? 'pf-animate-spin' : ''}
@@ -233,25 +233,25 @@ export default function AdminCustomersPage() {
       )}
 
       {/* KPI Cards */}
-      <div className="pf-admin-metrics-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-        <div style={{ background: '#FFFFFF', padding: '18px 22px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.03)' }}>
-          <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '800', letterSpacing: '0.08em', textTransform: 'uppercase' }}>TOTAL CUSTOMERS</div>
-          <div style={{ fontSize: '28px', fontWeight: '900', color: '#0F2C59', marginTop: '4px' }}>{metrics.total}</div>
+      <div className="pf-admin-metrics-grid pf-admin-kpi-row" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">TOTAL CUSTOMERS</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#0F2C59' }}>{metrics.total}</div>
         </div>
 
-        <div style={{ background: '#FFFFFF', padding: '18px 22px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.03)' }}>
-          <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '800', letterSpacing: '0.08em', textTransform: 'uppercase' }}>ACTIVE SUBSCRIBERS</div>
-          <div style={{ fontSize: '28px', fontWeight: '900', color: '#10B981', marginTop: '4px' }}>{metrics.subscribers}</div>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">ACTIVE SUBSCRIBERS</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#10B981' }}>{metrics.subscribers}</div>
         </div>
 
-        <div style={{ background: '#FFFFFF', padding: '18px 22px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.03)' }}>
-          <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '800', letterSpacing: '0.08em', textTransform: 'uppercase' }}>TOTAL BOOKINGS</div>
-          <div style={{ fontSize: '28px', fontWeight: '900', color: '#1E56A0', marginTop: '4px' }}>{metrics.totalBookings}</div>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">TOTAL BOOKINGS</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#1E56A0' }}>{metrics.totalBookings}</div>
         </div>
 
-        <div style={{ background: '#FFFFFF', padding: '18px 22px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.03)' }}>
-          <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '800', letterSpacing: '0.08em', textTransform: 'uppercase' }}>BLOCKED ACCOUNTS</div>
-          <div style={{ fontSize: '28px', fontWeight: '900', color: metrics.blocked > 0 ? '#EF4444' : '#64748B', marginTop: '4px' }}>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">BLOCKED ACCOUNTS</div>
+          <div className="pf-admin-kpi-value" style={{ color: metrics.blocked > 0 ? '#EF4444' : '#64748B' }}>
             {metrics.blocked}
           </div>
         </div>

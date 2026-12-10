@@ -470,7 +470,7 @@ export default function AdminFishPage() {
 
             <button
               onClick={fetchData}
-              className="pf-admin-btn pf-admin-btn-secondary"
+              className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                 <polyline points="23 4 23 10 17 10" />
@@ -483,7 +483,7 @@ export default function AdminFishPage() {
             <button
               id="btn-create-fish"
               onClick={openCreateModal}
-              className="pf-admin-btn pf-admin-btn-primary"
+              className="pf-admin-btn pf-admin-btn-primary pf-admin-btn-sibling-cta"
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <line x1="12" y1="5" x2="12" y2="19" />
@@ -534,24 +534,24 @@ export default function AdminFishPage() {
 
       {/* KPI Highlight Summary */}
       <div
-        className="pf-admin-metrics-grid"
-        style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', marginBottom: '24px' }}
+        className="pf-admin-metrics-grid pf-admin-kpi-row"
+        style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}
       >
-        <div style={{ background: '#FFFFFF', padding: '18px 22px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.03)' }}>
-          <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '800', letterSpacing: '0.08em', textTransform: 'uppercase' }}>TOTAL VARIETIES</div>
-          <div style={{ fontSize: '28px', fontWeight: '900', color: '#0F2C59', marginTop: '4px' }}>{metrics.total}</div>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">TOTAL VARIETIES</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#0F2C59' }}>{metrics.total}</div>
         </div>
-        <div style={{ background: '#FFFFFF', padding: '18px 22px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.03)' }}>
-          <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '800', letterSpacing: '0.08em', textTransform: 'uppercase' }}>ONLINE BOOKABLE</div>
-          <div style={{ fontSize: '28px', fontWeight: '900', color: '#1E56A0', marginTop: '4px' }}>{metrics.online}</div>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">ONLINE BOOKABLE</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#1E56A0' }}>{metrics.online}</div>
         </div>
-        <div style={{ background: '#FFFFFF', padding: '18px 22px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.03)' }}>
-          <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '800', letterSpacing: '0.08em', textTransform: 'uppercase' }}>FRESH CATCH (0-24H)</div>
-          <div style={{ fontSize: '28px', fontWeight: '900', color: '#10B981', marginTop: '4px' }}>{metrics.freshCount}</div>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">FRESH CATCH (0-24H)</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#10B981' }}>{metrics.freshCount}</div>
         </div>
-        <div style={{ background: '#FFFFFF', padding: '18px 22px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.03)' }}>
-          <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '800', letterSpacing: '0.08em', textTransform: 'uppercase' }}>COUNTER STOCK</div>
-          <div style={{ fontSize: '28px', fontWeight: '900', color: '#D97706', marginTop: '4px' }}>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">COUNTER STOCK</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#D97706' }}>
             {metrics.totalStock.toFixed(1)} <span style={{ fontSize: '16px', fontWeight: '700', color: '#64748B' }}>kg</span>
           </div>
         </div>

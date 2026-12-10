@@ -884,6 +884,57 @@ div[style*="position:fixed"] div::-webkit-scrollbar-thumb:hover,
   opacity: 0.7;
 }
 
+.pf-admin-btn svg {
+  flex-shrink: 0;
+}
+
+.pf-admin-btn-refresh {
+  min-width: 138px;
+}
+
+.pf-admin-btn-refresh-records {
+  min-width: 158px;
+}
+
+.pf-admin-btn-refresh-alerts {
+  min-width: 148px;
+}
+
+.pf-admin-btn-sibling-cta {
+  min-width: 162px;
+}
+
+.pf-admin-kpi-row {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.pf-admin-kpi-card {
+  background: #FFFFFF;
+  padding: 18px 22px;
+  border-radius: 14px;
+  border: 1px solid #E2E8F0;
+  box-shadow: 0 1px 3px rgba(15, 44, 89, 0.04);
+  box-sizing: border-box;
+}
+
+.pf-admin-kpi-label {
+  font-size: 11.5px;
+  line-height: 16px;
+  color: #64748B;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pf-admin-kpi-value {
+  font-size: 26px;
+  line-height: 32px;
+  font-weight: 800;
+  margin-top: 6px;
+}
+
 .pf-admin-btn-secondary {
   background: #FFFFFF;
   border: 1px solid #CBD5E1;

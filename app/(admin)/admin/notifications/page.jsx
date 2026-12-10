@@ -464,7 +464,7 @@ export default function AdminNotificationsPage() {
               id="btn-refresh-notifications"
               onClick={() => (activeTab === 'broadcasts' ? fetchBroadcasts(broadcastPagination.page) : fetchInboxNotifications(inboxPagination.page))}
               disabled={loading}
-              className="pf-admin-btn pf-admin-btn-secondary"
+              className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh"
             >
               <svg
                 className={loading ? 'pf-animate-spin' : ''}

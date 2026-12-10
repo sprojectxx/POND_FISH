@@ -394,7 +394,7 @@ export default function AdminJourneysPage() {
             <button
               onClick={fetchJourneys}
               disabled={loading}
-              className="pf-admin-btn pf-admin-btn-secondary"
+              className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh"
             >
               <svg
                 className={loading ? 'pf-animate-spin' : ''}

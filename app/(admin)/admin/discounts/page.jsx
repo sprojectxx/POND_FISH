@@ -274,7 +274,7 @@ export default function AdminDiscountsPage() {
           <>
             <button
               onClick={fetchData}
-              className="pf-admin-btn pf-admin-btn-secondary"
+              className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                 <polyline points="23 4 23 10 17 10" />
@@ -286,9 +286,13 @@ export default function AdminDiscountsPage() {
             <button
               id="btn-create-discount"
               onClick={openCreateModal}
-              className="pf-admin-btn pf-admin-btn-primary"
+              className="pf-admin-btn pf-admin-btn-primary pf-admin-btn-sibling-cta"
             >
-              <span>+</span> Create Discount
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+              <span>Create Discount</span>
             </button>
           </>
         }
@@ -331,20 +335,20 @@ export default function AdminDiscountsPage() {
 
       {/* KPI Cards */}
       <div
-        className="pf-admin-metrics-grid"
-        style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', marginBottom: '24px' }}
+        className="pf-admin-metrics-grid pf-admin-kpi-row"
+        style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}
       >
-        <div style={{ background: '#FFFFFF', padding: '16px 20px', borderRadius: '10px', border: '1px solid #E2E8F0' }}>
-          <div style={{ fontSize: '12px', color: '#64748B', fontWeight: '500' }}>TOTAL CAMPAIGNS</div>
-          <div style={{ fontSize: '26px', fontWeight: '700', color: '#0F2C59', marginTop: '4px' }}>{discounts.length}</div>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">TOTAL CAMPAIGNS</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#0F2C59' }}>{discounts.length}</div>
         </div>
-        <div style={{ background: '#FFFFFF', padding: '16px 20px', borderRadius: '10px', border: '1px solid #E2E8F0' }}>
-          <div style={{ fontSize: '12px', color: '#64748B', fontWeight: '500' }}>LIVE ACTIVE CODES</div>
-          <div style={{ fontSize: '26px', fontWeight: '700', color: '#10B981', marginTop: '4px' }}>{activeCount}</div>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">LIVE ACTIVE CODES</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#10B981' }}>{activeCount}</div>
         </div>
-        <div style={{ background: '#FFFFFF', padding: '16px 20px', borderRadius: '10px', border: '1px solid #E2E8F0' }}>
-          <div style={{ fontSize: '12px', color: '#64748B', fontWeight: '500' }}>STOREWIDE DISCOUNTS</div>
-          <div style={{ fontSize: '26px', fontWeight: '700', color: '#1E56A0', marginTop: '4px' }}>
+        <div className="pf-admin-kpi-card">
+          <div className="pf-admin-kpi-label">STOREWIDE DISCOUNTS</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#1E56A0' }}>
             {discounts.filter((d) => !d.fish_id).length}
           </div>
         </div>

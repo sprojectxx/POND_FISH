@@ -244,7 +244,7 @@ export default function AdminWorkersPage() {
               id="btn-refresh-workers"
               onClick={fetchWorkers}
               disabled={loading}
-              className="pf-admin-btn pf-admin-btn-secondary"
+              className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh"
             >
               <svg
                 className={loading ? 'pf-animate-spin' : ''}
