@@ -8,7 +8,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { MetricCard, StatusBadge } from '@/components/ui';
+import { StatusBadge } from '@/components/ui';
 import { getAdminLoginUrl, isPortalSubdomain } from '@/lib/portal-routing';
 
 export default function AdminDashboardPage() {
@@ -309,12 +309,203 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* Loading Skeleton */}
+      {/* Subtle Top Progress Bar during background refresh */}
+      {loading && metrics && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: '3px',
+            background: '#E2E8F0',
+            overflow: 'hidden',
+            zIndex: 9999,
+          }}
+        >
+          <div
+            className="pf-animate-indeterminate"
+            style={{
+              width: '40%',
+              height: '100%',
+              background: 'linear-gradient(90deg, #1E56A0, #38BDF8, #1E56A0)',
+              borderRadius: '2px',
+            }}
+          />
+        </div>
+      )}
+
+      {/* Layout-Matched Shimmer Loading Skeleton */}
       {loading && !metrics && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '32px' }}>
-          {[...Array(8)].map((_, i) => (
-            <MetricCard key={i} title="Loading..." value="" loading={true} />
-          ))}
+        <div aria-busy="true" aria-label="Loading dashboard metrics" style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
+          {/* Section 1 Skeleton: Live Inventory & Freshness */}
+          <section style={{
+            background: '#FFFFFF',
+            borderRadius: '16px',
+            border: '1px solid #E2E8F0',
+            boxShadow: '0 2px 10px rgba(15, 44, 89, 0.04)',
+            padding: '24px',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div className="pf-admin-shimmer" style={{ width: '38px', height: '38px', borderRadius: '10px' }} />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <div className="pf-admin-shimmer" style={{ width: '190px', height: '18px' }} />
+                  <div className="pf-admin-shimmer" style={{ width: '260px', height: '12px' }} />
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <div className="pf-admin-shimmer" style={{ width: '120px', height: '30px', borderRadius: '8px' }} />
+                <div className="pf-admin-shimmer" style={{ width: '110px', height: '30px', borderRadius: '8px' }} />
+                <div className="pf-admin-shimmer" style={{ width: '105px', height: '30px', borderRadius: '8px' }} />
+              </div>
+            </div>
+
+            <div
+              className="pf-admin-split-grid"
+              style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 340px) 1fr', gap: '20px', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+            >
+              {/* Blue Hero Card Skeleton */}
+              <div style={{
+                background: 'linear-gradient(135deg, #0F2C59 0%, #1E56A0 100%)',
+                borderRadius: '14px',
+                padding: '24px',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                minHeight: '196px',
+                boxShadow: '0 8px 24px rgba(15, 44, 89, 0.16)',
+                boxSizing: 'border-box',
+              }}>
+                <div>
+                  <div className="pf-admin-shimmer-dark" style={{ width: '130px', height: '12px', marginBottom: '14px' }} />
+                  <div className="pf-admin-shimmer-dark" style={{ width: '110px', height: '38px', marginBottom: '10px' }} />
+                  <div className="pf-admin-shimmer-dark" style={{ width: '180px', height: '13px' }} />
+                </div>
+                <div style={{ marginTop: '24px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                    <div className="pf-admin-shimmer-dark" style={{ width: '90px', height: '11px' }} />
+                    <div className="pf-admin-shimmer-dark" style={{ width: '36px', height: '11px' }} />
+                  </div>
+                  <div className="pf-admin-shimmer-dark" style={{ width: '100%', height: '8px', borderRadius: '4px' }} />
+                </div>
+              </div>
+
+              {/* 4 Status Quadrants Skeleton */}
+              <div
+                className="pf-admin-quad-grid"
+                style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+              >
+                {[...Array(4)].map((_, i) => (
+                  <div key={i} style={{
+                    background: '#F8FAFC',
+                    border: '1px solid #E2E8F0',
+                    borderRadius: '12px',
+                    padding: '18px 20px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    minHeight: '116px',
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div className="pf-admin-shimmer" style={{ width: '95px', height: '12px' }} />
+                      <div className="pf-admin-shimmer" style={{ width: '8px', height: '8px', borderRadius: '50%' }} />
+                    </div>
+                    <div className="pf-admin-shimmer" style={{ width: '48px', height: '28px', margin: '10px 0' }} />
+                    <div className="pf-admin-shimmer" style={{ width: '130px', height: '11px' }} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {/* Section 2 Skeleton: Customer Bookings Pipeline */}
+          <section style={{
+            background: '#FFFFFF',
+            borderRadius: '16px',
+            border: '1px solid #E2E8F0',
+            boxShadow: '0 2px 10px rgba(15, 44, 89, 0.04)',
+            padding: '24px',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div className="pf-admin-shimmer" style={{ width: '38px', height: '38px', borderRadius: '10px' }} />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <div className="pf-admin-shimmer" style={{ width: '215px', height: '18px' }} />
+                  <div className="pf-admin-shimmer" style={{ width: '280px', height: '12px' }} />
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <div className="pf-admin-shimmer" style={{ width: '98px', height: '30px', borderRadius: '8px' }} />
+                <div className="pf-admin-shimmer" style={{ width: '115px', height: '30px', borderRadius: '8px' }} />
+              </div>
+            </div>
+
+            <div
+              className="pf-admin-funnel-grid"
+              style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr auto 1fr', gap: '12px', alignItems: 'center' }}
+            >
+              {[0, 1, 2].map((stageIdx) => (
+                <React.Fragment key={stageIdx}>
+                  <div style={{
+                    background: '#F8FAFC',
+                    border: '1px solid #E2E8F0',
+                    borderRadius: '12px',
+                    padding: '18px 20px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                    minHeight: '108px',
+                  }}>
+                    <div className="pf-admin-shimmer" style={{ width: '120px', height: '12px' }} />
+                    <div className="pf-admin-shimmer" style={{ width: '64px', height: '30px' }} />
+                    <div className="pf-admin-shimmer" style={{ width: '150px', height: '11px' }} />
+                  </div>
+                  {stageIdx < 2 && (
+                    <div className="pf-admin-shimmer" style={{ width: '20px', height: '20px', borderRadius: '50%' }} />
+                  )}
+                </React.Fragment>
+              ))}
+            </div>
+          </section>
+
+          {/* Section 3 Skeleton: Financial Console */}
+          <section style={{
+            background: '#FFFFFF',
+            borderRadius: '16px',
+            border: '1px solid #E2E8F0',
+            boxShadow: '0 2px 10px rgba(15, 44, 89, 0.04)',
+            padding: '24px',
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
+              <div className="pf-admin-shimmer" style={{ width: '38px', height: '38px', borderRadius: '10px' }} />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <div className="pf-admin-shimmer" style={{ width: '200px', height: '18px' }} />
+                <div className="pf-admin-shimmer" style={{ width: '240px', height: '12px' }} />
+              </div>
+            </div>
+            <div
+              className="pf-admin-quad-grid"
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}
+            >
+              {[...Array(4)].map((_, i) => (
+                <div key={i} style={{
+                  background: '#F8FAFC',
+                  border: '1px solid #E2E8F0',
+                  borderRadius: '12px',
+                  padding: '18px 20px',
+                  minHeight: '104px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                }}>
+                  <div className="pf-admin-shimmer" style={{ width: '110px', height: '12px' }} />
+                  <div className="pf-admin-shimmer" style={{ width: '85px', height: '28px', margin: '10px 0' }} />
+                  <div className="pf-admin-shimmer" style={{ width: '140px', height: '11px' }} />
+                </div>
+              ))}
+            </div>
+          </section>
         </div>
       )}
 

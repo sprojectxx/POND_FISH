@@ -772,3 +772,32 @@ div[style*="position:fixed"] div::-webkit-scrollbar-thumb:hover,
     gap: 8px !important;
   }
 }
+
+/* ==========================================================================
+   Dashboard Shimmer Skeleton Utilities
+   ========================================================================== */
+@keyframes pfAdminShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.pf-admin-shimmer {
+  background: linear-gradient(90deg, #E2E8F0 25%, #F1F5F9 50%, #E2E8F0 75%);
+  background-size: 200% 100%;
+  animation: pfAdminShimmer 1.5s ease-in-out infinite;
+  border-radius: 6px;
+}
+
+.pf-admin-shimmer-dark {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.14) 25%, rgba(255, 255, 255, 0.28) 50%, rgba(255, 255, 255, 0.14) 75%);
+  background-size: 200% 100%;
+  animation: pfAdminShimmer 1.5s ease-in-out infinite;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-admin-shimmer,
+  .pf-admin-shimmer-dark {
+    animation: none;
+  }
+}
