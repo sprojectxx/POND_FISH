@@ -279,7 +279,7 @@ export default function FishCard({ fish }) {
             </Link>
             {isBookable ? (
               <Link
-                href={`/booking?fishId=${fish.id}`}
+                href={`/fish/${fish.id}`}
                 style={{
                   padding: '7px 14px',
                   background: '#1e56a0',
@@ -292,7 +292,7 @@ export default function FishCard({ fish }) {
                   transition: 'background 0.15s ease',
                 }}
               >
-                Reserve
+                Order Now
               </Link>
             ) : (
               <span

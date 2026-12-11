@@ -255,8 +255,8 @@ export default function FishAvailability() {
                       </div>
 
                       {isBookable ? (
-                        <Link href={`/booking?fishId=${fish.id}`} className="pf-btn-book">
-                          Reserve Info
+                        <Link href={`/fish/${fish.id}`} className="pf-btn-book">
+                          Order Now
                         </Link>
                       ) : (
                         <span
