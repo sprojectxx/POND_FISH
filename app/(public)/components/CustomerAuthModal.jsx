@@ -67,12 +67,8 @@ export default function CustomerAuthModal({
 
       setStep('otp');
       const hasFirebaseWebKey = Boolean(process.env.NEXT_PUBLIC_FIREBASE_API_KEY);
-      if (!hasFirebaseWebKey && process.env.NODE_ENV !== 'production') {
-        setInfoMsg(
-          cleanMobile === '9876543211'
-            ? 'Local test account active: enter OTP 123123 to sign in.'
-            : 'Phone validated. For local testing without Firebase Web SDK, use 9876543211 with OTP 123123.'
-        );
+      if (!hasFirebaseWebKey) {
+        setInfoMsg('Phone validated. Note: Live SMS OTP requires NEXT_PUBLIC_FIREBASE_API_KEY in .env.');
       } else {
         setInfoMsg(`Verification code requested for +91 ${cleanMobile}.`);
       }
