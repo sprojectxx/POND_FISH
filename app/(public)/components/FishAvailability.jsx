@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { FishIcon, ChevronLeft, ChevronRight } from './Icons';
 
 const TELUGU_NAMES = {
@@ -31,6 +32,7 @@ const TELUGU_NAMES = {
 };
 
 export default function FishAvailability() {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState('All Fish');
   const [fishList, setFishList] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -149,7 +151,12 @@ export default function FishAvailability() {
               const isBookable = fish.onlineBookable !== false && fish.online_bookable !== false && fish.physicalAvailable !== false && fish.physical_available !== false;
 
               return (
-                <article key={fish.id} className="pf-fish-card">
+                <article
+                  key={fish.id}
+                  className="pf-fish-card"
+                  onClick={() => router.push(`/fish/${fish.id}`)}
+                  style={{ cursor: 'pointer' }}
+                >
                   {/* Image Container */}
                   <div className="pf-fish-card-imgwrap" style={{ position: 'relative' }}>
                     <span className="pf-fish-card-tag">
@@ -255,7 +262,11 @@ export default function FishAvailability() {
                       </div>
 
                       {isBookable ? (
-                        <Link href={`/fish/${fish.id}`} className="pf-btn-book">
+                        <Link
+                          href={`/fish/${fish.id}`}
+                          className="pf-btn-book"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           Order Now
                         </Link>
                       ) : (

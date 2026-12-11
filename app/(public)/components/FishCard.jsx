@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { FishIcon } from './Icons';
 
 export default function FishCard({ fish }) {
+  const router = useRouter();
   const [imageError, setImageError] = useState(false);
 
   const displayImage = !imageError && (fish.imageUrl || fish.image_url);
@@ -16,6 +18,7 @@ export default function FishCard({ fish }) {
   return (
     <article
       className="pf-fish-card"
+      onClick={() => router.push(`/fish/${fish.id}`)}
       style={{
         background: '#ffffff',
         border: '1px solid #e2e8f0',
@@ -23,6 +26,7 @@ export default function FishCard({ fish }) {
         overflow: 'hidden',
         display: 'flex',
         flexDirection: 'column',
+        cursor: 'pointer',
         boxShadow: '0 4px 16px rgba(15, 44, 89, 0.04)',
         transition: 'transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease',
       }}
@@ -261,25 +265,10 @@ export default function FishCard({ fish }) {
           </div>
 
           <div style={{ display: 'flex', gap: '8px' }}>
-            <Link
-              href={`/fish/${fish.id}`}
-              style={{
-                padding: '7px 12px',
-                background: '#f8fafc',
-                color: '#1e56a0',
-                borderRadius: '8px',
-                fontSize: '12px',
-                fontWeight: '700',
-                border: '1px solid #cbd5e1',
-                textDecoration: 'none',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              Details
-            </Link>
             {isBookable ? (
               <Link
                 href={`/fish/${fish.id}`}
+                onClick={(e) => e.stopPropagation()}
                 style={{
                   padding: '7px 14px',
                   background: '#1e56a0',

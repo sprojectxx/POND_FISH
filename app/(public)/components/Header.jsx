@@ -2,8 +2,11 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import { Download, ChevronDown, Menu, X } from './Icons';
+import CustomerAuthModal from './CustomerAuthModal';
+import { getCustomerSession } from '../lib/customer-session';
 
 const navLinks = [
   { label: 'Home', href: '/' },
@@ -16,13 +19,23 @@ const navLinks = [
 ];
 
 export default function Header() {
+  const router = useRouter();
   const [fishDropdown, setFishDropdown] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [customer, setCustomer] = useState(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const dropdownRef = useRef(null);
 
   useEffect(() => {
     setMounted(true);
+    const syncAuth = () => {
+      const s = getCustomerSession();
+      setCustomer(s?.customer || null);
+    };
+    syncAuth();
+    window.addEventListener('pondfish-customer-auth-changed', syncAuth);
+    return () => window.removeEventListener('pondfish-customer-auth-changed', syncAuth);
   }, []);
 
   // Close dropdown on click outside
@@ -147,7 +160,43 @@ export default function Header() {
           </nav>
 
           {/* Right Action CTA (Desktop) */}
-          <div className="pf-header-actions">
+          <div className="pf-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            {customer ? (
+              <Link
+                href="/account"
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  background: '#f8fafc',
+                  color: '#0f2c59',
+                  fontSize: '13px',
+                  fontWeight: '700',
+                  textDecoration: 'none',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {customer.name ? `Hi, ${customer.name.split(' ')[0]}` : 'My Account'}
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  background: '#ffffff',
+                  color: '#0f2c59',
+                  fontSize: '13px',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                Sign In
+              </button>
+            )}
             <Link href="/#mobile-app" className="pf-btn-primary pf-btn-app" title="Download the PondFish Mobile App">
               <Download size={14} />
               <span>Download App</span>
@@ -241,7 +290,53 @@ export default function Header() {
               </Link>
             </nav>
 
-            <div className="pf-mobile-menu-footer">
+            <div className="pf-mobile-menu-footer" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {customer ? (
+                <Link
+                  href="/account"
+                  onClick={closeMenu}
+                  style={{
+                    width: '100%',
+                    display: 'inline-flex',
+                    justifyContent: 'center',
+                    padding: '11px 18px',
+                    borderRadius: '10px',
+                    border: '1px solid #cbd5e1',
+                    background: '#f8fafc',
+                    color: '#0f2c59',
+                    fontSize: '14px',
+                    fontWeight: '700',
+                    textDecoration: 'none',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  My Account
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    setAuthModalOpen(true);
+                  }}
+                  style={{
+                    width: '100%',
+                    display: 'inline-flex',
+                    justifyContent: 'center',
+                    padding: '11px 18px',
+                    borderRadius: '10px',
+                    border: '1px solid #cbd5e1',
+                    background: '#ffffff',
+                    color: '#0f2c59',
+                    fontSize: '14px',
+                    fontWeight: '700',
+                    cursor: 'pointer',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  Sign In
+                </button>
+              )}
               <Link
                 href="/#mobile-app"
                 className="pf-btn-primary"
@@ -256,6 +351,12 @@ export default function Header() {
         </div>,
         document.body
       )}
+
+      <CustomerAuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onSuccess={() => router.push('/account')}
+      />
     </header>
   );
 }

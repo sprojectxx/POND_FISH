@@ -1597,3 +1597,101 @@
     justify-content: space-between;
   }
 }
+
+/* ==========================================================================
+   Customer Account Page — Compact KPI Cards & Mobile Responsive Layout
+   ========================================================================== */
+.pf-account-shell {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 32px 24px 64px;
+  width: 100%;
+  box-sizing: border-box;
+  color: #0f2c59;
+}
+
+.pf-account-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.pf-account-kpi-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px 16px;
+  box-sizing: border-box;
+}
+
+.pf-account-kpi-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.pf-account-kpi-value {
+  font-size: 19px;
+  line-height: 24px;
+  font-weight: 900;
+  margin-top: 4px;
+}
+
+.pf-account-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffff;
+  padding: 5px 6px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  margin-bottom: 20px;
+  overflow-x: auto;
+  max-width: 100%;
+  box-sizing: border-box;
+  scrollbar-width: none;
+}
+
+.pf-account-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.pf-account-two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 768px) {
+  .pf-account-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+@media (max-width: 640px) {
+  .pf-account-shell {
+    padding: 20px 14px 48px;
+  }
+
+  .pf-account-kpi-card {
+    padding: 10px 12px;
+  }
+
+  .pf-account-kpi-value {
+    font-size: 17px;
+    line-height: 22px;
+  }
+
+  .pf-account-tabs {
+    display: flex;
+    width: 100%;
+  }
+
+  .pf-account-two-col {
+    grid-template-columns: 1fr;
+  }
+}
