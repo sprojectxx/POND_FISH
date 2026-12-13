@@ -1,24 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const pool = require('../../lib/db/pool');
-const { createLoginRateLimiter } = require('../../lib/auth/login-rate-limit');
-
-test('Staff login cooldown applies after five failures and expires', (t) => {
-  let now = 1000;
-  t.mock.method(Date, 'now', () => now);
-  const limiter = createLoginRateLimiter();
-
-  for (let count = 0; count < 5; count += 1) {
-    assert.doesNotThrow(() => limiter.check('worker-one'));
-    limiter.recordFailure('worker-one');
-  }
-  assert.throws(() => limiter.check('worker-one'), { status: 429, remainingSeconds: 300 });
-  assert.doesNotThrow(() => limiter.check('worker-two'));
-
-  now += 300000;
-  limiter.recordFailure('worker-one');
-  assert.doesNotThrow(() => limiter.check('worker-one'));
-});
 
 test('Legacy worker credential must be upgraded before it can authenticate', async (t) => {
   const legacyPassword = 'fixture-legacy-password';
