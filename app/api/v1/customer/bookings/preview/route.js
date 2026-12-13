@@ -31,7 +31,7 @@ function authenticateRequest(request) {
 export async function POST(request) {
   try {
     const session = authenticateRequest(request);
-    const preview = await previewCheckout(session.customerId);
+    const preview = await previewCheckout(session.customerId, { isDemo: session.demo === true });
 
     return NextResponse.json({
       success: true,

@@ -41,7 +41,7 @@ export async function POST(request, { params }) {
     return NextResponse.json({
       success: true,
       data: cancelledBooking,
-      message: 'Booking cancelled successfully. Reserved stock has been released.',
+      message: cancelledBooking.is_demo ? 'Demo booking cancelled.' : 'Booking cancelled successfully. Reserved stock has been released.',
       timestamp: new Date().toISOString(),
     });
   } catch (error) {

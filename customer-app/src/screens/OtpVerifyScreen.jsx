@@ -18,16 +18,16 @@ import {
 } from 'react-native';
 import { api } from '../services/api';
 import { saveAuthTokens } from '../services/auth-storage';
-import { verifyFirebasePhoneOtp, sendFirebasePhoneOtp } from '../services/firebase-auth';
 
-const COUNTDOWN_SECONDS = 30;
+const COUNTDOWN_SECONDS = 60;
 
 export default function OtpVerifyScreen({ routeParams = {}, onNavigate }) {
   const mobileNumber = routeParams?.mobileNumber || '';
   const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const [countdown, setCountdown] = useState(COUNTDOWN_SECONDS);
+  const [countdown, setCountdown] = useState(routeParams.cooldownSeconds || COUNTDOWN_SECONDS);
+  const delivery = routeParams.delivery || 'whatsapp';
   const [resending, setResending] = useState(false);
   const [cursorVisible, setCursorVisible] = useState(true);
   const inputRef = useRef(null);
@@ -77,7 +77,7 @@ export default function OtpVerifyScreen({ routeParams = {}, onNavigate }) {
     const cleanOtp = (codeToVerify || otp).trim();
     if (isMountedRef.current) setErrorMessage('');
 
-    if (cleanOtp.length < 6) {
+    if (!/^\d{6}$/.test(cleanOtp)) {
       if (isMountedRef.current) {
         setErrorMessage('Please enter the 6-digit verification code.');
       }
@@ -88,18 +88,7 @@ export default function OtpVerifyScreen({ routeParams = {}, onNavigate }) {
     if (isMountedRef.current) setLoading(true);
 
     try {
-      const fbResult = await verifyFirebasePhoneOtp(cleanOtp);
-      if (!isMountedRef.current) return;
-
-      const idToken = fbResult?.idToken;
-      if (!idToken || typeof idToken !== 'string' || !idToken.trim()) {
-        throw new Error('Failed to verify OTP with Firebase. Please try again.');
-      }
-
-      const response = await api.verifyOtp({
-        mobileNumber,
-        idToken: idToken.trim(),
-      });
+      const response = await api.verifyOtp({ mobileNumber, otp: cleanOtp });
       if (!isMountedRef.current) return;
 
       if (!response || !response.success || !response.data?.token || !response.data?.customer) {
@@ -163,12 +152,9 @@ export default function OtpVerifyScreen({ routeParams = {}, onNavigate }) {
     }
 
     try {
-      await api.sendOtp(mobileNumber);
-      if (!isMountedRef.current) return;
-
-      await sendFirebasePhoneOtp(mobileNumber);
+      const response = await api.sendOtp(mobileNumber);
       if (isMountedRef.current) {
-        setCountdown(COUNTDOWN_SECONDS);
+        setCountdown(response.data?.cooldownSeconds || COUNTDOWN_SECONDS);
         setOtp('');
       }
     } catch (err) {
@@ -236,7 +222,7 @@ export default function OtpVerifyScreen({ routeParams = {}, onNavigate }) {
         {/* 4. Main Heading & Subtitle */}
         <Text style={styles.mainTitle}>Enter Verification Code</Text>
         <Text style={styles.subtitle}>
-          A 6-digit code has been dispatched via SMS to:
+          {delivery === 'demo' ? 'Enter the demo code for:' : delivery === 'local' ? 'Enter the code from the server console for:' : 'A six-digit code was sent on WhatsApp to:'}
         </Text>
 
         {/* 5. Mobile Number Pill (+91 98765 ••••• ✎) */}
@@ -259,9 +245,9 @@ export default function OtpVerifyScreen({ routeParams = {}, onNavigate }) {
 
         {/* 6. Main Verification Card */}
         <View style={styles.cardContainer}>
-          {/* Card Header: 6-DIGIT SMS CODE */}
+          {/* Card Header: 6-DIGIT CODE */}
           <View style={styles.cardHeaderRow}>
-            <Text style={styles.cardHeaderLabel}>6-DIGIT SMS CODE</Text>
+            <Text style={styles.cardHeaderLabel}>6-DIGIT CODE</Text>
           </View>
 
           {/* Hidden text input for handling physical/virtual keyboard */}
@@ -343,12 +329,12 @@ export default function OtpVerifyScreen({ routeParams = {}, onNavigate }) {
             )}
           </TouchableOpacity>
 
-          {/* Resend SMS Timer */}
+          {/* Resend Timer */}
           <View style={styles.resendRow}>
             <Text style={styles.clockIcon}>⏱</Text>
             {countdown > 0 ? (
               <Text style={styles.resendText}>
-                Resend SMS in{' '}
+                Resend in{' '}
                 <Text style={styles.resendTimerDigits}>
                   00:{countdown < 10 ? `0${countdown}` : countdown}
                 </Text>
@@ -358,13 +344,13 @@ export default function OtpVerifyScreen({ routeParams = {}, onNavigate }) {
                 onPress={handleResendCode}
                 disabled={resending || loading}
                 accessibilityRole="button"
-                accessibilityLabel="Resend SMS Code"
+                accessibilityLabel="Request a new code"
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 {resending ? (
                   <ActivityIndicator size="small" color="#1D61B4" />
                 ) : (
-                  <Text style={styles.resendActiveText}>Resend SMS Code</Text>
+                  <Text style={styles.resendActiveText}>Request a new code</Text>
                 )}
               </TouchableOpacity>
             )}

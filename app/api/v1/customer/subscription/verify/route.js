@@ -40,6 +40,9 @@ function authenticateRequest(request) {
 export async function POST(request) {
   try {
     const session = authenticateRequest(request);
+    if (session.demo) {
+      return NextResponse.json({ success: false, error: { code: 'DEMO_PAYMENT_DISABLED', message: 'Live payments are disabled for the demo account.' } }, { status: 403 });
+    }
 
     let body = {};
     try {

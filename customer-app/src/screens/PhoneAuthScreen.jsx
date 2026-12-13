@@ -19,7 +19,6 @@ import {
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { api } from '../services/api';
-import { sendFirebasePhoneOtp } from '../services/firebase-auth';
 
 export default function PhoneAuthScreen({ onNavigate }) {
   const [phone, setPhone] = useState('');
@@ -69,13 +68,9 @@ export default function PhoneAuthScreen({ onNavigate }) {
     if (isMountedRef.current) setLoading(true);
 
     try {
-      await api.sendOtp(cleaned);
+      const response = await api.sendOtp(cleaned);
       if (!isMountedRef.current) return;
-
-      await sendFirebasePhoneOtp(cleaned);
-      if (!isMountedRef.current) return;
-
-      onNavigate('OTP_VERIFY', { mobileNumber: cleaned });
+      onNavigate('OTP_VERIFY', { mobileNumber: cleaned, ...response.data });
     } catch (err) {
       console.warn('[SEND OTP ERROR]', err?.code, err?.message || err);
       if (isMountedRef.current) {
@@ -113,7 +108,7 @@ export default function PhoneAuthScreen({ onNavigate }) {
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Sign in or Create Account</Text>
           <Text style={styles.cardSubtitle}>
-            Enter your mobile number. We will send you a 6-digit verification code.
+            Enter your mobile number. We will send you a six-digit verification code on WhatsApp.
           </Text>
 
           {/* Error Banner */}

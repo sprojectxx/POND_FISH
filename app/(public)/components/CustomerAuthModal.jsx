@@ -21,6 +21,8 @@ export default function CustomerAuthModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [infoMsg, setInfoMsg] = useState(null);
+  const [resendAt, setResendAt] = useState(0);
+  const [now, setNow] = useState(0);
 
   useEffect(() => {
     setMounted(true);
@@ -37,13 +39,24 @@ export default function CustomerAuthModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
+  useEffect(() => {
+    if (!open || !resendAt) return undefined;
+    const timer = setInterval(() => {
+      setNow(Date.now());
+      if (Date.now() >= resendAt) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [open, resendAt]);
+
   if (!open || !mounted) return null;
+  const remaining = Math.max(0, Math.ceil((resendAt - now) / 1000));
 
   const cleanMobile = mobileNumber.replace(/\D/g, '').slice(-10);
   const isValidMobile = /^[6-9]\d{9}$/.test(cleanMobile);
 
   const handleSendOtp = async (e) => {
     e.preventDefault();
+    if (loading || (step === 'otp' && remaining > 0)) return;
     setError(null);
     setInfoMsg(null);
 
@@ -61,17 +74,23 @@ export default function CustomerAuthModal({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) {
+        const retryAfter = Number(res.headers.get('Retry-After'));
+        if (retryAfter > 0) {
+          setNow(Date.now());
+          setResendAt(Date.now() + retryAfter * 1000);
+        }
         setError(json?.error?.message || 'Unable to send OTP. Please try again.');
         return;
       }
 
       setStep('otp');
-      const hasFirebaseWebKey = Boolean(process.env.NEXT_PUBLIC_FIREBASE_API_KEY);
-      if (!hasFirebaseWebKey) {
-        setInfoMsg('Phone validated. Note: Live SMS OTP requires NEXT_PUBLIC_FIREBASE_API_KEY in .env.');
-      } else {
-        setInfoMsg(`Verification code requested for +91 ${cleanMobile}.`);
-      }
+      setOtp('');
+      setNow(Date.now());
+      setResendAt(Date.now() + (json.data.cooldownSeconds || 60) * 1000);
+      const delivery = json.data.delivery;
+      setInfoMsg(delivery === 'demo' ? 'Enter your demo verification code.'
+        : delivery === 'local' ? 'Enter the verification code from the local server console.'
+        : 'Enter the six-digit code sent to your WhatsApp.');
     } catch {
       setError('Network error while requesting OTP. Please try again.');
     } finally {
@@ -96,12 +115,12 @@ export default function CustomerAuthModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mobileNumber: cleanMobile,
-          idToken: trimmedOtp,
+          otp: trimmedOtp,
         }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success || !json.data?.token) {
-        setError(json?.error?.message || 'OTP verification failed. Please check the code or Firebase config.');
+        setError(json?.error?.message || 'Verification failed. Check the code and try again.');
         return;
       }
 
@@ -327,6 +346,7 @@ export default function CustomerAuthModal({
                   type="button"
                   onClick={() => {
                     setStep('phone');
+                    setResendAt(0);
                     setOtp('');
                     setError(null);
                     setInfoMsg(null);
@@ -340,6 +360,7 @@ export default function CustomerAuthModal({
                 id="pf-customer-otp"
                 type="text"
                 inputMode="numeric"
+                autoComplete="one-time-code"
                 maxLength={6}
                 placeholder="Enter 6-digit OTP"
                 value={otp}
@@ -361,6 +382,9 @@ export default function CustomerAuthModal({
               />
             </div>
 
+            <button type="button" onClick={handleSendOtp} disabled={loading || remaining > 0}>
+              {remaining > 0 ? 'Resend in ' + remaining + 's' : 'Request a new code'}
+            </button>
             <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
               <button
                 type="button"

@@ -158,6 +158,8 @@ export async function POST(request) {
     const bookingPayload = {
       customerId: session.customerId,
       paymentVerification: body.paymentVerification || null,
+      isDemo: session.demo === true,
+      demoItems: session.demo === true ? body.demoItems : undefined,
     };
 
     if (!storeValidation.omitted) {
@@ -170,7 +172,7 @@ export async function POST(request) {
       {
         success: true,
         data: booking,
-        message: 'Online booking created and inventory reserved successfully.',
+        message: booking.is_demo ? 'Demo booking created. No payment or stock reservation was made.' : 'Online booking created and inventory reserved successfully.',
         timestamp: new Date().toISOString(),
       },
       { status: 201 }
@@ -189,12 +191,12 @@ export async function POST(request) {
       );
     }
 
-    if (error.code === 'EMPTY_CART') {
+    if (['EMPTY_CART', 'INVALID_DEMO_CART'].includes(error.code)) {
       return NextResponse.json(
         {
           success: false,
           error: {
-            code: 'EMPTY_CART',
+            code: error.code,
             message: error.message,
           },
         },

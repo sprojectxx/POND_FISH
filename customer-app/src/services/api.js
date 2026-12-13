@@ -1319,14 +1319,14 @@ export const api = {
   },
 
   /**
-   * Verify Firebase identity token and establish customer session
+   * Verify the customer OTP and establish a session
    * POST /api/v1/customer/auth/verify-otp
    */
-  async verifyOtp({ mobileNumber, idToken }, options = {}) {
+  async verifyOtp({ mobileNumber, otp }, options = {}) {
     return request('/api/v1/customer/auth/verify-otp', {
       ...options,
       method: 'POST',
-      body: JSON.stringify({ mobileNumber, idToken }),
+      body: JSON.stringify({ mobileNumber, otp }),
     });
   },
 

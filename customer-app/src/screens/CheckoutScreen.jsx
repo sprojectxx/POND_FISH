@@ -582,7 +582,7 @@ export default function CheckoutScreen({ routeParams = {}, onNavigate, onCartUpd
             <View>
               <Text style={styles.totalPayableTitle}>Total Amount Payable</Text>
               <Text style={styles.totalPayableSubtitle}>
-                {paymentRequired ? 'Authoritative Razorpay checkout total' : 'Covered by active subscription'}
+                {preview.isDemo ? 'Demo booking. No payment collected.' : paymentRequired ? 'Razorpay checkout total' : 'Covered by active subscription'}
               </Text>
             </View>
             <Text style={styles.totalPayableAmount}>₹{totalPayableText}</Text>
@@ -593,7 +593,7 @@ export default function CheckoutScreen({ routeParams = {}, onNavigate, onCartUpd
           <Text style={styles.securityText}>
             {paymentRequired
               ? 'Secured by Razorpay Checkout • Verified Server Total'
-              : 'Instant Counter Reservation • Zero Online Charge'}
+              : preview.isDemo ? 'No charge or stock reservation' : 'Instant Counter Reservation • Zero Online Charge'}
           </Text>
         </View>
       </ScrollView>
@@ -602,7 +602,7 @@ export default function CheckoutScreen({ routeParams = {}, onNavigate, onCartUpd
       <View style={styles.stickyBottomBar}>
         <View style={styles.stickyPriceCol}>
           <Text style={styles.toPayLabel}>
-            {paymentRequired ? 'TO PAY VIA RAZORPAY' : 'TOTAL PAYABLE'}
+            {preview.isDemo ? 'DEMO CHECKOUT' : paymentRequired ? 'TO PAY VIA RAZORPAY' : 'TOTAL PAYABLE'}
           </Text>
           <Text style={styles.stickyPriceValue}>₹{totalPayableText}</Text>
           <TouchableOpacity
@@ -626,7 +626,7 @@ export default function CheckoutScreen({ routeParams = {}, onNavigate, onCartUpd
             <ActivityIndicator color="#FFFFFF" />
           ) : (
             <Text style={styles.payReserveBtnText}>
-              {paymentRequired ? 'Pay & Reserve Catch →' : 'Confirm Reservation →'}
+              {preview.isDemo ? 'Confirm Demo Booking →' : paymentRequired ? 'Pay & Reserve Catch →' : 'Confirm Reservation →'}
             </Text>
           )}
         </TouchableOpacity>

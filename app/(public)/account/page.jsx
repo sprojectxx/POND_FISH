@@ -162,23 +162,24 @@ function AccountPageContent() {
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      // Sync local cart items to backend customer cart, then create booking
-      for (const item of localCart) {
+      const isDemo = session.customer?.isDemo === true;
+      const selection = localCart.map((item) => ({ fishId: item.fishId, quantity: Number(item.weightKg) }));
+      for (const item of isDemo ? [] : selection) {
         const addRes = await customerFetch('/api/v1/customer/cart/items', {
           method: 'POST',
           body: JSON.stringify({
             fishId: item.fishId,
-            quantityKg: item.weightKg,
+            quantity: item.quantity,
           }),
         });
         if (!addRes.ok) {
-          throw new Error(addRes.data?.error?.message || `Unable to add ${item.name} to order.`);
+          throw new Error(addRes.data?.error?.message || 'Unable to add fish to the order.');
         }
       }
 
       const bookRes = await customerFetch('/api/v1/customer/bookings', {
         method: 'POST',
-        body: JSON.stringify({}),
+        body: JSON.stringify(isDemo ? { demoItems: selection } : {}),
       });
       if (!bookRes.ok || !bookRes.data?.success) {
         throw new Error(bookRes.data?.error?.message || 'Unable to place booking.');
@@ -187,7 +188,7 @@ function AccountPageContent() {
       localStorage.removeItem('pondfish_web_cart');
       setLocalCart([]);
       window.dispatchEvent(new CustomEvent('pondfish-cart-updated', { detail: { cart: [] } }));
-      setSuccessMsg('Booking placed successfully! View your pickup details under Booking History.');
+      setSuccessMsg(isDemo ? 'Demo booking placed. No payment was collected.' : 'Booking placed successfully! View your pickup details under Booking History.');
       setActiveTab('bookings');
       await fetchAccountData();
     } catch (err) {
@@ -520,7 +521,7 @@ function AccountPageContent() {
 
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', paddingTop: '16px', borderTop: '1px solid #e2e8f0' }}>
                         <div style={{ fontSize: '16px', fontWeight: '900' }}>
-                          Total Payable: <span style={{ color: '#1e56a0' }}>₹{cartTotal.toLocaleString('en-IN')}</span>
+                          {session?.customer?.isDemo ? 'Demo total: ' : 'Total Payable: '}<span style={{ color: '#1e56a0' }}>₹{cartTotal.toLocaleString('en-IN')}</span>
                         </div>
                         <button
                           type="button"
@@ -537,7 +538,7 @@ function AccountPageContent() {
                             cursor: placingOrder ? 'wait' : 'pointer',
                           }}
                         >
-                          {placingOrder ? 'Placing Order...' : 'Place Pickup Order'}
+                          {placingOrder ? 'Placing Order...' : session?.customer?.isDemo ? 'Place Demo Booking' : 'Place Pickup Order'}
                         </button>
                       </div>
                     </>
