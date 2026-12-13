@@ -9,91 +9,57 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import jsQR from 'jsqr';
+
+const SCAN_INTERVAL_MS = 160;
+const MAX_FRAME_SIZE = 800;
+const CAMERA_ERROR = 'Camera is currently unavailable. Please enter the booking code manually below.';
 
 export default function WorkerQrScannerPage() {
   const router = useRouter();
   const videoRef = useRef(null);
   const streamRef = useRef(null);
+  const verificationRef = useRef(null);
+  const navigatingRef = useRef(false);
 
   const [hasCamera, setHasCamera] = useState(false);
+  const [cameraAttempt, setCameraAttempt] = useState(0);
   const [cameraError, setCameraError] = useState(null);
   const [manualToken, setManualToken] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [scanError, setScanError] = useState(null);
 
-  const startCamera = useCallback(async () => {
-    setCameraError(null);
-    try {
-      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-        setCameraError('Camera API is not supported in this browser. Please use manual code entry.');
-        return;
-      }
+  useEffect(() => () => verificationRef.current?.abort(), []);
 
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
-      });
+  const handleVerify = useCallback(async (input) => {
+    const code = input.trim();
+    if (!code || verificationRef.current || navigatingRef.current) return;
 
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        videoRef.current.play().catch(() => {});
-      }
-      setHasCamera(true);
-    } catch (err) {
-      console.warn('[CAMERA ACCESS WARNING]', err.name, err.message);
-      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-        setCameraError('Camera access was denied. Please allow camera permissions or enter the booking code manually.');
-      } else {
-        setCameraError('Camera is currently unavailable. Please enter the booking code manually below.');
-      }
-      setHasCamera(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    startCamera();
-
-    return () => {
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((track) => track.stop());
-      }
-    };
-  }, [startCamera]);
-
-  async function handleVerify(tokenToVerify) {
-    if (!tokenToVerify || !tokenToVerify.trim()) return;
-
+    const controller = new AbortController();
+    verificationRef.current = controller;
     setScanError(null);
     setVerifying(true);
 
     try {
-      const cleanToken = tokenToVerify.trim();
-
-      // If user entered a booking code like PF-BK-... directly, redirect to search/lookup
-      if (cleanToken.startsWith('PF-BK-') || !cleanToken.startsWith('PFQR.')) {
-        // Fallback direct booking code search
-        const searchRes = await fetch(`/api/v1/worker/bookings/search?q=${encodeURIComponent(cleanToken)}`, {
+      const signedTicket = code.startsWith('PFQR.');
+      const response = signedTicket
+        ? await fetch('/api/v1/worker/bookings/verify-qr', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
+          signal: controller.signal,
+          body: JSON.stringify({ qrCodeData: code }),
+        })
+        : await fetch(`/api/v1/worker/bookings/search?q=${encodeURIComponent(code)}`, {
+          credentials: 'include',
+          signal: controller.signal,
         });
-        const searchJson = await searchRes.json();
-        if (searchJson.success && searchJson.data?.length > 0) {
-          router.push(`/worker/bookings/${searchJson.data[0].id}`);
-          return;
-        }
-      }
-
-      const res = await fetch('/api/v1/worker/bookings/verify-qr', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        credentials: 'include',
-        body: JSON.stringify({ qrCodeData: cleanToken }),
-      });
-
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        if (res.status === 401 || res.status === 403) {
+      const json = await response.json();
+      if (controller.signal.aborted) return;
+      if (!response.ok || !json.success) {
+        if (response.status === 401 || (response.status === 403 && json.error?.code !== 'STORE_MISMATCH')) {
+          navigatingRef.current = true;
+          streamRef.current?.getTracks().forEach((track) => track.stop());
           localStorage.removeItem('pondfish_worker_token');
           localStorage.removeItem('pondfish_worker_info');
           router.replace('/worker/login');
@@ -103,17 +69,106 @@ export default function WorkerQrScannerPage() {
         return;
       }
 
-      // Valid QR verified! Stop camera and open booking
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((track) => track.stop());
+      const booking = signedTicket ? json.data : json.data?.find(
+        (result) => result.booking_code?.toUpperCase() === code.toUpperCase(),
+      );
+      if (!booking?.id) {
+        setScanError('No booking matches that reference. Check the full code and try again.');
+        return;
       }
-      router.push(`/worker/bookings/${json.data.id}`);
+
+      navigatingRef.current = true;
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      router.push(`/worker/bookings/${encodeURIComponent(booking.id)}`);
     } catch {
-      setScanError('Unable to reach verification server. Please check your network connection.');
+      if (!controller.signal.aborted) {
+        setScanError('Unable to reach the verification server. Check your connection and try again.');
+      }
     } finally {
-      setVerifying(false);
+      verificationRef.current = null;
+      if (!controller.signal.aborted && !navigatingRef.current) setVerifying(false);
     }
-  }
+  }, [router]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError('Camera access requires a secure connection and a compatible browser. Use manual booking lookup.');
+      return;
+    }
+
+    const canvas = document.createElement('canvas');
+    const frame = canvas.getContext('2d', { willReadFrequently: true });
+    if (!frame) {
+      setCameraError(CAMERA_ERROR);
+      return;
+    }
+
+    let disposed = false;
+    let stream;
+    let timer;
+    let previousTicket;
+    let framesWithoutTicket = 0;
+
+    function readFrame() {
+      if (disposed || navigatingRef.current) return;
+      if (!verificationRef.current && video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+        const scale = Math.min(1, MAX_FRAME_SIZE / Math.max(video.videoWidth, video.videoHeight));
+        const width = Math.round(video.videoWidth * scale);
+        const height = Math.round(video.videoHeight * scale);
+        if (canvas.width !== width || canvas.height !== height) {
+          canvas.width = width;
+          canvas.height = height;
+        }
+        frame.drawImage(video, 0, 0, width, height);
+        const pixels = frame.getImageData(0, 0, width, height).data;
+        const ticket = jsQR(pixels, width, height, { inversionAttempts: 'dontInvert' })?.data;
+        if (ticket?.startsWith('PFQR.')) {
+          if (ticket !== previousTicket) handleVerify(ticket);
+          previousTicket = ticket;
+          framesWithoutTicket = 0;
+        } else if (++framesWithoutTicket >= 6) {
+          previousTicket = null;
+        }
+      }
+      timer = window.setTimeout(readFrame, SCAN_INTERVAL_MS);
+    }
+
+    async function startCamera() {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        if (disposed || navigatingRef.current) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        streamRef.current = stream;
+        video.srcObject = stream;
+        await video.play();
+        if (disposed) return;
+        setHasCamera(true);
+        readFrame();
+      } catch (error) {
+        stream?.getTracks().forEach((track) => track.stop());
+        if (disposed) return;
+        setHasCamera(false);
+        setCameraError(error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError'
+          ? 'Camera permission was denied. Allow it in your browser or enter the booking code manually.'
+          : CAMERA_ERROR);
+      }
+    }
+
+    startCamera();
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      stream?.getTracks().forEach((track) => track.stop());
+      if (streamRef.current === stream) streamRef.current = null;
+      if (video.srcObject === stream) video.srcObject = null;
+    };
+  }, [cameraAttempt, handleVerify]);
 
   return (
     <div style={{ maxWidth: '640px', margin: '0 auto' }}>
@@ -129,6 +184,7 @@ export default function WorkerQrScannerPage() {
       {/* Verification Error Notice */}
       {scanError && (
         <div
+          role="alert"
           style={{
             background: '#FEF2F2',
             border: '1px solid #FECACA',
@@ -197,7 +253,10 @@ export default function WorkerQrScannerPage() {
                 {cameraError || 'Allow camera permission to scan QR tickets directly.'}
               </div>
               <button
-                onClick={startCamera}
+                onClick={() => {
+                  setCameraError(null);
+                  setCameraAttempt((attempt) => attempt + 1);
+                }}
                 style={{
                   background: '#1E56A0',
                   border: 'none',
@@ -275,7 +334,8 @@ export default function WorkerQrScannerPage() {
         >
           <input
             type="text"
-            placeholder="e.g. PF-BK-20261004-XXXX or PFQR.eyJ..."
+            aria-label="Booking reference or signed QR token"
+            placeholder="Enter the full booking reference"
             value={manualToken}
             onChange={(e) => setManualToken(e.target.value)}
             style={{

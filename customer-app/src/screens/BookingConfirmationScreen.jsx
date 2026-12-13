@@ -4,7 +4,7 @@
  *
  * Features:
  * - Fetches full booking details via api.getBookingDetails(bookingId) when items are missing
- * - Renders a genuine ISO/IEC 18004 QR code pixel matrix from booking.qr_code_data / booking_code
+ * - Renders the signed pickup QR from booking.qr_code_data
  * - Maps exact backend schema (`quantity_kg`, `subtotal`, `fish_image_url`, `total_amount` with `?? 0`)
  * - Stabilizes countdown interval on primitive `expiresAtMs` without recreating timers per render
  * - Zero hardcoded fake fish items, fake ₹750 fallback, or fake Indiranagar store text
@@ -20,6 +20,7 @@ import {
   Alert,
   StatusBar,
   Platform,
+  PixelRatio,
   ActivityIndicator,
 } from 'react-native';
 import { api } from '../services/api';
@@ -29,6 +30,7 @@ import { generateQrMatrix } from '../utils/qr-matrix';
 
 function QrTicketGraphic({ value, size = 180 }) {
   const qr = useMemo(() => {
+    if (typeof value !== 'string' || !value.startsWith('PFQR.')) return null;
     try {
       return generateQrMatrix(value);
     } catch {
@@ -39,21 +41,23 @@ function QrTicketGraphic({ value, size = 180 }) {
   if (!qr) {
     return (
       <View style={[styles.qrFallbackBox, { width: size, height: size }]}>
-        <Text style={styles.qrFallbackCode}>{value || 'UNAVAILABLE'}</Text>
+        <Text style={styles.qrFallbackCode}>QR unavailable. Show your booking reference at the counter.</Text>
       </View>
     );
   }
 
-  const quietMargin = 8;
-  const innerSize = size - quietMargin * 2;
-  const moduleSize = Math.floor((innerSize / qr.size) * 100) / 100;
+  const pixelRatio = PixelRatio.get();
+  // Keep four white modules on each side and align every module to physical pixels.
+  const moduleSize = Math.floor(size * pixelRatio / (qr.size + 8)) / pixelRatio;
   const exactGridSize = moduleSize * qr.size;
 
   return (
     <View
       style={[styles.qrMatrixOuter, { width: size, height: size }]}
       testID="qr-code-matrix"
-      accessibilityLabel={`Pickup QR code for ${value}`}
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel="Signed booking pickup QR"
     >
       <View style={{ width: exactGridSize, height: exactGridSize }}>
         {qr.modules.map((row, rIdx) => (
@@ -64,7 +68,7 @@ function QrTicketGraphic({ value, size = 180 }) {
                 style={{
                   width: moduleSize,
                   height: moduleSize,
-                  backgroundColor: dark ? '#0F2C59' : '#FFFFFF',
+                  backgroundColor: dark ? '#000000' : '#FFFFFF',
                 }}
               />
             ))}
@@ -280,7 +284,7 @@ export default function BookingConfirmationScreen({ routeParams = {}, onNavigate
 
   const items = Array.isArray(booking.items) ? booking.items : [];
   const bookingCode = booking.booking_code || booking.id;
-  const qrPayload = booking.qr_code_data || bookingCode;
+  const qrPayload = booking.qr_code_data;
   const totalAmount = Number(booking.total_amount ?? 0);
   const storeLabel =
     booking.store_name ||
@@ -371,7 +375,7 @@ export default function BookingConfirmationScreen({ routeParams = {}, onNavigate
           {/* Real Scannable QR Code Matrix */}
           <View style={styles.qrCanvas}>
             <View style={styles.qrBox}>
-              <QrTicketGraphic value={qrPayload} size={184} />
+              <QrTicketGraphic value={qrPayload} size={208} />
               {(isCompleted || isCancelled || isExpired) && (
                 <View style={styles.redeemedOverlay}>
                   <Text style={styles.redeemedText}>
