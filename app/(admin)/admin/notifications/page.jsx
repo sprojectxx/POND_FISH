@@ -260,7 +260,7 @@ export default function AdminNotificationsPage() {
       audienceType: item.audience_type || 'ALL',
       planId: audiencePayload.planId || '',
       customerId: audiencePayload.customerId || '',
-      channels: item.channels || ['IN_APP', 'PUSH'],
+      channels: item.channels?.includes('PUSH') ? ['IN_APP', 'PUSH'] : ['IN_APP'],
       deepLink: item.deep_link || '',
       dispatchMode: item.status === 'SCHEDULED' ? 'SCHEDULE' : 'DRAFT',
       scheduledAt: item.scheduled_at ? new Date(item.scheduled_at).toISOString().slice(0, 16) : '',
@@ -1375,13 +1375,8 @@ export default function AdminNotificationsPage() {
                 </label>
                 <div style={{ display: 'flex', gap: '20px' }}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px' }}>
-                    <input
-                      id="checkbox-channel-in-app"
-                      type="checkbox"
-                      checked={composerForm.channels.includes('IN_APP')}
-                      onChange={() => handleChannelToggle('IN_APP')}
-                    />
-                    <span>In-App Notification (Customer Bell)</span>
+                    <input id="checkbox-channel-in-app" type="checkbox" checked disabled />
+                    <span>Customer inbox</span>
                   </label>
                   <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px' }}>
                     <input
@@ -1390,7 +1385,7 @@ export default function AdminNotificationsPage() {
                       checked={composerForm.channels.includes('PUSH')}
                       onChange={() => handleChannelToggle('PUSH')}
                     />
-                    <span>Push Notification (Firebase FCM)</span>
+                    <span>Android phone alert</span>
                   </label>
                 </div>
               </div>

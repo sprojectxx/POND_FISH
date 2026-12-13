@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">PondFish</string>
+    <string name="phone_alert_channel_id" translatable="false">pondfish_updates</string>
+    <string name="phone_alert_channel_name">PondFish updates</string>
 </resources>

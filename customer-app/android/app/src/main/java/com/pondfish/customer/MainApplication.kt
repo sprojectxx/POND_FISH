@@ -1,6 +1,10 @@
 package com.pondfish.customer
 
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
@@ -31,6 +35,16 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val channel = NotificationChannel(
+        getString(R.string.phone_alert_channel_id),
+        getString(R.string.phone_alert_channel_name),
+        NotificationManager.IMPORTANCE_HIGH
+      ).apply {
+        lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+      }
+      getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    }
     SoLoader.init(this, false)
     if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
       load()

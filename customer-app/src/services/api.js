@@ -4,7 +4,7 @@
  * Native fetch client connecting React Native to the Next.js backend.
  */
 
-import { getAuthTokens, saveDeviceToken, clearDeviceToken } from './auth-storage';
+import { getAuthTokens, getDeviceToken, saveDeviceToken, clearDeviceToken } from './auth-storage';
 
 const DEFAULT_PRODUCTION_API_URL = 'https://pondfish.in';
 const DEFAULT_DEV_API_URL = 'http://127.0.0.1:3000';
@@ -1620,11 +1620,12 @@ export const api = {
    * GET /api/v1/customer/notifications
    * @param {object} [params]
    */
-  async getNotifications({ limit = 50, offset = 0, type = null } = {}, options = {}) {
+  async getNotifications({ limit = 50, offset = 0, type = null, notificationId = null } = {}, options = {}) {
     const query = new URLSearchParams({ limit, offset });
     if (type && type.toUpperCase() !== 'ALL') {
       query.set('type', type.toUpperCase());
     }
+    if (notificationId) query.set('notificationId', notificationId);
     return request(`/api/v1/customer/notifications?${query.toString()}`, {
       ...options,
       method: 'GET',
@@ -1662,12 +1663,13 @@ export const api = {
    * @param {object} [options={}]
    */
   async registerDeviceToken(deviceToken, platform = 'android', options = {}) {
+    const previousDeviceToken = await getDeviceToken().catch(() => null);
     const res = await request('/api/v1/customer/notifications/device', {
       ...options,
       method: 'POST',
-      body: JSON.stringify({ deviceToken, platform }),
+      body: JSON.stringify({ deviceToken, platform, previousDeviceToken }),
     });
-    if (res?.success) {
+    if (res?.success && !options.signal?.aborted) {
       await saveDeviceToken(deviceToken).catch(() => {});
     }
     return res;

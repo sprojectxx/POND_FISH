@@ -44,7 +44,8 @@ function formatNotificationMessage(message) {
   );
 }
 
-export default function NotificationsScreen({ routeParams = {}, onNavigate }) {
+export default function NotificationsScreen({ routeParams = {}, revision = 0, onNavigate }) {
+  const focusedId = routeParams.notificationId;
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -73,6 +74,7 @@ export default function NotificationsScreen({ routeParams = {}, onNavigate }) {
         limit: 50,
         offset: 0,
         type: cat === 'ALL' ? null : cat,
+        notificationId: cat === 'ALL' ? focusedId : null,
       });
 
       if (!isMountedRef.current || currentSeq !== requestSeqRef.current) {
@@ -80,7 +82,9 @@ export default function NotificationsScreen({ routeParams = {}, onNavigate }) {
       }
 
       if (res.data) {
-        setNotifications(res.data.notifications || []);
+        const items = res.data.notifications || [];
+        const focused = res.data.focusedNotification;
+        setNotifications(focused ? [focused, ...items.filter((item) => item.id !== focused.id)] : items);
         setUnreadCount(res.data.unreadCount || 0);
       }
     } catch (err) {
@@ -95,12 +99,16 @@ export default function NotificationsScreen({ routeParams = {}, onNavigate }) {
         setRefreshing(false);
       }
     }
-  }, [selectedCategory]);
+  }, [selectedCategory, focusedId]);
 
   useEffect(() => {
     setLoading(true);
     fetchNotifications(selectedCategory);
-  }, [selectedCategory, fetchNotifications]);
+  }, [selectedCategory, fetchNotifications, revision]);
+
+  useEffect(() => {
+    if (focusedId) setSelectedCategory('ALL');
+  }, [focusedId, routeParams]);
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);

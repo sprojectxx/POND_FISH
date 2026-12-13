@@ -48,6 +48,7 @@ export async function GET(request) {
       limit,
       offset,
       type,
+      notificationId: searchParams.get('notificationId'),
     });
 
     return NextResponse.json({

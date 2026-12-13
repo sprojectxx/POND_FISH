@@ -73,6 +73,7 @@ import TransactionHistoryScreen from './src/screens/TransactionHistoryScreen';
 import LiveTrackingScreen from './src/screens/LiveTrackingScreen';
 import { AUTHENTICATED_SCREENS, resolveNavigationDecision } from './src/utils/navigation-guard';
 import { executeSessionLogout } from './src/utils/session-controller';
+import { resetPhoneAlertToken, usePhoneAlerts } from './src/services/phone-alerts';
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState('SPLASH');
@@ -82,6 +83,27 @@ export default function App() {
   const [logoutError, setLogoutError] = useState(null);
   const isLoggingOutRef = useRef(false);
   const activeSessionIdRef = useRef(1);
+  const [notificationToOpen, setNotificationToOpen] = useState(null);
+  const [inboxRevision, setInboxRevision] = useState(0);
+
+  const onPhoneAlertOpened = useCallback((notificationId) => {
+    setNotificationToOpen({ id: notificationId });
+  }, []);
+  const onPhoneAlertReceived = useCallback(() => setInboxRevision((revision) => revision + 1), []);
+  usePhoneAlerts({
+    enabled: isAuthenticated && isProfileComplete,
+    onOpen: onPhoneAlertOpened,
+    onReceive: onPhoneAlertReceived,
+    isLoggingOut: isLoggingOutRef,
+  });
+
+  useEffect(() => {
+    if (!notificationToOpen || !isAuthenticated || !isProfileComplete || isLoggingOutRef.current) return;
+    setScreenParams({ notificationId: notificationToOpen.id });
+    setCurrentScreen('NOTIFICATIONS');
+    setInboxRevision((revision) => revision + 1);
+    setNotificationToOpen(null);
+  }, [notificationToOpen, isAuthenticated, isProfileComplete]);
 
   const [cartSummary, setCartSummary] = useState({
     totalItems: 0,
@@ -154,7 +176,7 @@ export default function App() {
   }, [currentScreen, isProfileComplete, fetchCartSummary]);
 
   const handleLogout = useCallback(async (expectedToken = null) => {
-    return executeSessionLogout({
+    const result = await executeSessionLogout({
       expectedToken,
       authStorage: { getAuthTokens, clearAuthTokens },
       apiClient: api,
@@ -178,6 +200,11 @@ export default function App() {
       },
       isLoggingOutRef,
     });
+    if (result.cleared) {
+      setNotificationToOpen(null);
+      resetPhoneAlertToken().catch(() => {});
+    }
+    return result;
   }, [currentScreen, isAuthenticated, isProfileComplete]);
 
   // Handle HTTP 401 unauthorized session expiration with token identity validation
@@ -265,6 +292,7 @@ export default function App() {
 
     setScreenParams((prev) => {
       const next = { ...prev, ...params };
+      if (targetScreen === 'NOTIFICATIONS') delete next.notificationId;
       if (!params || !Object.prototype.hasOwnProperty.call(params, 'returnTo')) {
         delete next.returnTo;
       }
@@ -522,6 +550,7 @@ export default function App() {
         {currentScreen === 'NOTIFICATIONS' && (
           <NotificationsScreen
             routeParams={screenParams}
+            revision={inboxRevision}
             onNavigate={handleNavigate}
           />
         )}

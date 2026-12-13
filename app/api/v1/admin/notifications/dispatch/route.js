@@ -19,6 +19,7 @@ export async function POST(request) {
       title,
       message,
       type,
+      category,
       audienceType,
       planId,
       customerId,
@@ -36,6 +37,7 @@ export async function POST(request) {
         title,
         message,
         type,
+        category,
         audienceType,
         planId,
         customerId,
@@ -48,9 +50,17 @@ export async function POST(request) {
       }
     );
 
+    if (!result.success) {
+      return NextResponse.json({
+        success: false,
+        error: { code: 'BROADCAST_FAILED', message: 'No customer inbox received the broadcast.' },
+        result,
+      }, { status: 422 });
+    }
+
     return NextResponse.json({
       success: true,
-      message: 'Notification dispatched successfully.',
+      message: 'Broadcast saved to the customer inbox.',
       result,
       timestamp: new Date().toISOString(),
     });

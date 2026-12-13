@@ -46,7 +46,7 @@ export async function POST(request) {
       body = {};
     }
 
-    const { deviceToken, platform = 'android' } = body;
+    const { deviceToken, platform = 'android', previousDeviceToken } = body;
 
     if (!deviceToken || typeof deviceToken !== 'string' || !deviceToken.trim()) {
       return NextResponse.json(
@@ -65,6 +65,7 @@ export async function POST(request) {
       customerId: session.customerId,
       deviceToken: deviceToken.trim(),
       platform: typeof platform === 'string' ? platform.toLowerCase() : 'android',
+      previousDeviceToken,
     });
 
     return NextResponse.json({
