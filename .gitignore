@@ -27,6 +27,9 @@ app_screenshots/
 *.patch
 customer-app_backup_checkpoint/
 
+# Local planning documents
+/Documentation/WHATSAPP_OTP_AUTH_PLAN.md
+
 # Environment variables & secrets (CRITICAL: Never commit secrets)
 .env
 .env*.local

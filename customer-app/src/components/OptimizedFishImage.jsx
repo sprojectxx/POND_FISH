@@ -6,7 +6,7 @@ import { api } from '../services/api';
 export { isValidImageUri };
 
 const SUPABASE_FISH_STORAGE_BASE =
-  'https://urkxrefqtrwjfttrukhw.supabase.co/storage/v1/object/public/fish-assets';
+  'https://ltqacmzxoritylwkthkt.supabase.co/storage/v1/object/public/fish-assets';
 const CDN_FAILOVER_TIMEOUT_MS = 3500;
 
 function getAlternateFishUri(resolvedUri) {
