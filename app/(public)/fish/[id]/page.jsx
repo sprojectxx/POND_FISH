@@ -213,12 +213,6 @@ export default function FishDetailPage() {
               {fish.name}
             </h1>
 
-            {(fish.telugu_name || fish.teluguName) && (
-              <div style={{ fontSize: '14px', color: '#64748b', fontWeight: '600', marginBottom: '16px' }}>
-                {fish.telugu_name || fish.teluguName}
-              </div>
-            )}
-
             {fish.description && (
               <p style={{ fontSize: '15px', color: '#425b73', lineHeight: '1.65', margin: '0 0 24px 0' }}>
                 {fish.description}
