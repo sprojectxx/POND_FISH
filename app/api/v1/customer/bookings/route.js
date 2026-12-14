@@ -160,6 +160,7 @@ export async function POST(request) {
       paymentVerification: body.paymentVerification || null,
       isDemo: session.demo === true,
       demoItems: session.demo === true ? body.demoItems : undefined,
+      webCheckout: body.webCheckout,
     };
 
     if (!storeValidation.omitted) {
@@ -191,7 +192,7 @@ export async function POST(request) {
       );
     }
 
-    if (['EMPTY_CART', 'INVALID_DEMO_CART'].includes(error.code)) {
+    if (['EMPTY_CART', 'INVALID_DEMO_CART', 'INVALID_CART_SELECTION'].includes(error.code)) {
       return NextResponse.json(
         {
           success: false,

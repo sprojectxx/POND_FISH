@@ -17,6 +17,8 @@ const TABS = [
   { id: 'profile', label: 'Profile & Transactions' },
 ];
 
+const WEB_CART_KEY = 'pondfish_web_cart';
+
 function AccountPageContent() {
   const searchParams = useSearchParams();
   const initialTab = searchParams?.get('tab');
@@ -49,7 +51,7 @@ function AccountPageContent() {
 
   const loadLocalCart = useCallback(() => {
     try {
-      const raw = localStorage.getItem('pondfish_web_cart');
+      const raw = localStorage.getItem(WEB_CART_KEY);
       const parsed = raw ? JSON.parse(raw) : [];
       setLocalCart(Array.isArray(parsed) ? parsed : []);
     } catch {
@@ -138,7 +140,7 @@ function AccountPageContent() {
       .filter(Boolean);
     setLocalCart(next);
     try {
-      localStorage.setItem('pondfish_web_cart', JSON.stringify(next));
+      localStorage.setItem(WEB_CART_KEY, JSON.stringify(next));
       window.dispatchEvent(new CustomEvent('pondfish-cart-updated', { detail: { cart: next } }));
     } catch {}
   };
@@ -147,7 +149,7 @@ function AccountPageContent() {
     const next = localCart.filter((item) => item.fishId !== fishId);
     setLocalCart(next);
     try {
-      localStorage.setItem('pondfish_web_cart', JSON.stringify(next));
+      localStorage.setItem(WEB_CART_KEY, JSON.stringify(next));
       window.dispatchEvent(new CustomEvent('pondfish-cart-updated', { detail: { cart: next } }));
     } catch {}
   };
@@ -157,37 +159,38 @@ function AccountPageContent() {
       setAuthModalOpen(true);
       return;
     }
-    if (localCart.length === 0) return;
+    if (localCart.length === 0 || placingOrder) return;
     setPlacingOrder(true);
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
       const isDemo = session.customer?.isDemo === true;
       const selection = localCart.map((item) => ({ fishId: item.fishId, quantity: Number(item.weightKg) }));
-      for (const item of isDemo ? [] : selection) {
-        const addRes = await customerFetch('/api/v1/customer/cart/items', {
-          method: 'POST',
-          body: JSON.stringify({
-            fishId: item.fishId,
-            quantity: item.quantity,
-          }),
-        });
-        if (!addRes.ok) {
-          throw new Error(addRes.data?.error?.message || 'Unable to add fish to the order.');
-        }
+      const cartSnapshot = JSON.stringify(localCart);
+      const attemptKey = `pondfish_web_checkout:${session.customer?.id}`;
+      const selectionKey = JSON.stringify(selection);
+      const pendingAttempt = JSON.parse(localStorage.getItem(attemptKey) || 'null');
+      const attemptId = pendingAttempt?.selection === selectionKey ? pendingAttempt.id : crypto.randomUUID();
+      if (attemptId !== pendingAttempt?.id) {
+        localStorage.setItem(attemptKey, JSON.stringify({ id: attemptId, selection: selectionKey }));
       }
 
       const bookRes = await customerFetch('/api/v1/customer/bookings', {
         method: 'POST',
-        body: JSON.stringify(isDemo ? { demoItems: selection } : {}),
+        body: JSON.stringify({ webCheckout: { attemptId, items: selection } }),
       });
       if (!bookRes.ok || !bookRes.data?.success) {
         throw new Error(bookRes.data?.error?.message || 'Unable to place booking.');
       }
 
-      localStorage.removeItem('pondfish_web_cart');
-      setLocalCart([]);
-      window.dispatchEvent(new CustomEvent('pondfish-cart-updated', { detail: { cart: [] } }));
+      if (localStorage.getItem(WEB_CART_KEY) === cartSnapshot) {
+        localStorage.removeItem(WEB_CART_KEY);
+        setLocalCart([]);
+        window.dispatchEvent(new CustomEvent('pondfish-cart-updated', { detail: { cart: [] } }));
+      }
+      if (JSON.parse(localStorage.getItem(attemptKey) || 'null')?.id === attemptId) {
+        localStorage.removeItem(attemptKey);
+      }
       setSuccessMsg(isDemo ? 'Demo booking placed. No payment was collected.' : 'Booking placed successfully! View your pickup details under Booking History.');
       setActiveTab('bookings');
       await fetchAccountData();
@@ -249,7 +252,7 @@ function AccountPageContent() {
   });
 
   const activePlan = subscriptionData?.activeSubscription || subscriptionData?.subscription || null;
-  const walletBalance = subscriptionData?.walletBalance ?? subscriptionData?.creditBalance ?? 0;
+  const walletBalance = activePlan?.creditBalance ?? subscriptionData?.walletBalance ?? subscriptionData?.creditBalance ?? 0;
 
   return (
     <div className="pf-account-shell">

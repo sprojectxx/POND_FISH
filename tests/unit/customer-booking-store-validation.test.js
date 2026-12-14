@@ -604,4 +604,69 @@ test('Customer Booking API: Store ID Validation and Fail-Closed Security', async
       assert.strictEqual(mutations, 0, 'No mutations when store not configured');
     });
   });
+
+  await t.test('Web checkout preserves the exact selection across shortfalls and successful retries', async (t) => {
+    const paymentEngine = require('../../lib/engines/payment');
+    t.mock.method(paymentEngine, 'isRazorpayConfigured', () => true);
+
+    const fishId = 'f0000000-0000-4000-8000-000000000001';
+    const selection = {
+      webCheckout: {
+        attemptId: '50000000-0000-4000-8000-000000000001',
+        items: [{ fishId, quantity: 2 }],
+      },
+    };
+    const expiresAt = new Date(Date.now() + 86_400_000);
+    const subscription = {
+      subscription_id: 'sub-1',
+      plan_id: 'plan-1',
+      credit_balance: 499,
+      weekly_qty_limit_kg: 3,
+      weekly_qty_used: 0,
+      status: 'ACTIVE',
+      expires_at: expiresAt,
+    };
+    const bookingItems = [];
+    let booking = null;
+    let bookingInserts = 0;
+    const standardDispatch = createStandardMockDispatcher();
+    const dispatch = async (sql, params) => {
+      assert.doesNotMatch(sql, /customer_cart_items/, 'Web checkout must leave the persistent cart alone');
+      if (sql.includes('FROM customer_subscriptions')) return { rows: [subscription] };
+      if (sql.includes('FROM subscription_plan_fish')) return { rows: [{ enabled: true }] };
+      if (sql.includes('FROM bookings')) return { rows: booking ? [booking] : [] };
+      if (sql.includes('INSERT INTO bookings')) {
+        bookingInserts++;
+        booking = { id: params[11], booking_code: params[1], status: 'CONFIRMED', sub_credit_used: params[4] };
+        return { rows: [booking] };
+      }
+      if (sql.includes('INSERT INTO booking_items')) bookingItems.push(params);
+      return standardDispatch(sql, params);
+    };
+
+    await withMockPgClient(dispatch, async () => {
+      for (const [credit, amount] of [[499, 1.02], [499.99, 0.01]]) {
+        subscription.credit_balance = credit;
+        const result = await customerBookingsRoute.POST(createCustomerPostRequest(token, selection));
+        assert.strictEqual(result.status, 402);
+        assert.strictEqual(result.body.error.code, 'PAYMENT_REQUIRED');
+        assert.strictEqual(result.body.error.amount, amount);
+        assert.strictEqual(bookingInserts, 0);
+      }
+
+      subscription.credit_balance = 500;
+      const confirmed = await customerBookingsRoute.POST(createCustomerPostRequest(token, selection));
+      assert.strictEqual(confirmed.status, 201);
+      assert.match(confirmed.body.data.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      assert.strictEqual(confirmed.body.data.sub_credit_used, 500);
+      assert.strictEqual(bookingItems[0][2], 2);
+
+      subscription.credit_balance = 0;
+      const replay = await customerBookingsRoute.POST(createCustomerPostRequest(token, selection));
+      assert.strictEqual(replay.status, 201);
+      assert.strictEqual(replay.body.data.id, confirmed.body.data.id);
+      assert.strictEqual(bookingInserts, 1);
+      assert.strictEqual(bookingItems.length, 1);
+    });
+  });
 });
