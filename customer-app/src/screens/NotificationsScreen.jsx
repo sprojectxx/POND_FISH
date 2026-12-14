@@ -44,7 +44,7 @@ function formatNotificationMessage(message) {
   );
 }
 
-export default function NotificationsScreen({ routeParams = {}, revision = 0, onNavigate }) {
+export default function NotificationsScreen({ routeParams = {}, revision = 0, phoneAlerts, onNavigate }) {
   const focusedId = routeParams.notificationId;
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [notifications, setNotifications] = useState([]);
@@ -287,6 +287,17 @@ export default function NotificationsScreen({ routeParams = {}, revision = 0, on
         )}
       </View>
 
+      {phoneAlerts?.registrationIssue && (
+        <View style={styles.phoneAlertNotice} accessibilityLiveRegion="polite">
+          <Text style={styles.phoneAlertNoticeText}>{phoneAlerts.registrationIssue.message}</Text>
+          {phoneAlerts.registrationIssue.retryable && (
+            <TouchableOpacity accessibilityRole="button" onPress={phoneAlerts.retry}>
+              <Text style={styles.phoneAlertRetry}>Retry phone alerts</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
+
       {/* Category Filter Tabs */}
       <View style={styles.tabsContainer}>
         <FlatList
@@ -365,6 +376,21 @@ export default function NotificationsScreen({ routeParams = {}, revision = 0, on
 }
 
 const styles = StyleSheet.create({
+  phoneAlertNotice: {
+    backgroundColor: '#FFF7ED',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  phoneAlertNoticeText: {
+    color: '#7C2D12',
+    fontSize: 13,
+  },
+  phoneAlertRetry: {
+    color: colors.accent,
+    fontSize: 13,
+    fontWeight: '700',
+    marginTop: 8,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.bgMain,

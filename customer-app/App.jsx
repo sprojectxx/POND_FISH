@@ -90,7 +90,7 @@ export default function App() {
     setNotificationToOpen({ id: notificationId });
   }, []);
   const onPhoneAlertReceived = useCallback(() => setInboxRevision((revision) => revision + 1), []);
-  usePhoneAlerts({
+  const phoneAlerts = usePhoneAlerts({
     enabled: isAuthenticated && isProfileComplete,
     onOpen: onPhoneAlertOpened,
     onReceive: onPhoneAlertReceived,
@@ -551,6 +551,7 @@ export default function App() {
           <NotificationsScreen
             routeParams={screenParams}
             revision={inboxRevision}
+            phoneAlerts={phoneAlerts}
             onNavigate={handleNavigate}
           />
         )}
