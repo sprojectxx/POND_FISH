@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ArrowRight, Check } from './Icons';
+import { ArrowRight } from './Icons';
 
 export default function Hero() {
   return (
@@ -34,10 +34,6 @@ export default function Hero() {
             <span className="pf-block-cyan">Live Fish</span>
           </h1>
 
-          <p className="pf-hero-desc">
-            Freshwater fish harvested today, handled with care in 2°C–4°C cold chain, and ready at your local PondFish counter.
-          </p>
-
           <div className="pf-hero-ctas">
             <a href="#fish-availability" className="pf-btn-primary">
               <span>See today&apos;s fish</span>
@@ -46,17 +42,6 @@ export default function Hero() {
             <a href="#how-it-works" className="pf-hero-how-link">
               How PondFish works
             </a>
-          </div>
-
-          <div className="pf-hero-checks">
-            <span className="pf-hero-check-item">
-              <Check size={16} color="#159c57" />
-              <span>Harvested every morning</span>
-            </span>
-            <span className="pf-hero-check-item">
-              <Check size={16} color="#159c57" />
-              <span>48-Hour Fresh Guarantee</span>
-            </span>
           </div>
         </div>
       </div>

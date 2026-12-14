@@ -871,7 +871,7 @@
 
 @media (min-width: 768px) {
   .pf-how-grid {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -914,32 +914,46 @@
 .pf-footer {
   background-color: #0f2c59;
   color: #cbd5e1;
-  padding: 48px 0 32px;
-  margin-top: 32px;
+  padding: 23px 0 14px;
+  margin-top: 20px;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .pf-footer-grid {
   display: grid;
-  gap: 40px;
-  margin-bottom: 40px;
+  gap: 15px 24px;
+  margin-bottom: 14px;
+}
+
+.pf-footer-quick-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 12px;
 }
 
 @media (min-width: 768px) {
   .pf-footer-grid {
-    grid-template-columns: 1.3fr 0.8fr 1fr;
+    grid-template-columns: 1fr 0.9fr 1.2fr;
   }
 }
 
 .pf-footer-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   color: #cbd5e1;
   text-decoration: none;
   font-size: 13px;
+  line-height: 1.4;
   transition: color 0.15s ease;
 }
 
 .pf-footer-link:hover {
   color: #ffffff;
+}
+
+@media (pointer: coarse) {
+  .pf-footer-link { min-height: 34px; }
 }
 
 /* Modal Backdrops */
@@ -1695,3 +1709,43 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+.pf-app-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin-top: 20px;
+}
+
+.pf-app-download,
+.pf-app-ios {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 9px 18px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font: inherit;
+  font-size: .84rem;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.pf-app-download {
+  color: #0f2c59;
+  background: #fff;
+}
+.pf-app-download:disabled { cursor: default; opacity: 1; }
+.pf-app-ios {
+  color: #a7d8ff;
+  background: rgb(255 255 255 / 8%);
+  border-color: rgb(255 255 255 / 22%);
+}
+a.pf-app-download:hover { background: #eaf3ff; }
+a.pf-app-ios:hover { background: rgb(255 255 255 / 14%); }
+.pf-app-actions a:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.pf-app-download-note { margin: 8px 0 0; color: #cbd5e1; font-size: .75rem; }

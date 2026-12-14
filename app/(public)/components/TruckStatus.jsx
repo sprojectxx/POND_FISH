@@ -8,7 +8,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { Truck, MapPin, Thermometer, Clock } from './Icons';
+import { Truck } from './Icons';
 
 export default function TruckStatus() {
   const [truckData, setTruckData] = useState(null);
@@ -37,8 +37,14 @@ export default function TruckStatus() {
     };
   }, []);
 
-  const isActive = truckData && truckData.active;
-  const isArrived = truckData && truckData.isArrived;
+  const isActive = truckData?.active;
+  const isArrived = isActive && truckData.isArrived;
+  const destination = truckData?.destination?.name || 'PondFish counter';
+  const status = loading ? 'Checking delivery status…'
+    : !truckData ? 'Delivery status unavailable.'
+    : !isActive ? 'No live delivery right now.'
+    : isArrived ? 'Arrived at ' + destination + '.'
+    : 'On the way to ' + destination + '.';
 
   return (
     <section id="truck-status" style={{ padding: '40px 0', backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
@@ -49,35 +55,11 @@ export default function TruckStatus() {
               <Truck size={22} color="#1e56a0" />
             </div>
             <div>
-              <p style={{ fontSize: '11px', fontWeight: '900', letterSpacing: '0.12em', color: '#1e56a0', textTransform: 'uppercase', marginBottom: '4px' }}>
-                {isActive ? "TODAY'S LIVE REPLENISHMENT JOURNEY" : 'COLD CHAIN REPLENISHMENT'}
-              </p>
-              <h3 style={{ fontSize: '15px', fontWeight: '800', color: '#0f2c59', marginBottom: '4px' }}>
-                {isActive
-                  ? `${truckData.truckNumber || 'Replenishment Truck'} is ${isArrived ? 'arrived at' : 'en route to'} ${truckData.destination?.name || 'PondFish Store'}${truckData.origin?.name ? ` from ${truckData.origin.name}` : ''}`
-                  : 'Daily morning harvest transit from regional Andhra & coastal ponds'}
-              </h3>
-              <p style={{ fontSize: '12px', color: '#64748b', margin: 0 }}>
-                {isActive
-                  ? `Status: ${truckData.status || (isArrived ? 'Arrived' : 'In Transit')} · Store counter updates availability upon weigh-in intake.`
-                  : 'Live GPS telemetry and journey tracking activate during morning delivery runs to our Bangalore retail counter.'}
-              </p>
+              <h2 style={{ fontSize: '15px', fontWeight: '800', color: '#0f2c59', margin: '0 0 4px' }}>
+                Store delivery status
+              </h2>
+              <p role="status" style={{ fontSize: '13px', color: '#64748b', margin: 0 }}>{status}</p>
             </div>
-          </div>
-
-          <div className="pf-truck-telemetry">
-            <span className="pf-truck-telemetry-item">
-              <MapPin size={14} color="#3d84a8" />
-              <span>{isActive ? (isArrived ? 'At Bangalore Store' : 'GPS Active') : 'GPS Gate Controlled'}</span>
-            </span>
-            <span className="pf-truck-telemetry-item">
-              <Thermometer size={14} color="#1e56a0" />
-              <span>Cold chain insulated transit</span>
-            </span>
-            <span className="pf-truck-telemetry-item">
-              <Clock size={14} color="#1e56a0" />
-              <span>{isActive ? (isArrived ? 'Weigh-in Intake' : 'Morning Delivery') : 'Direct Harvest Daily'}</span>
-            </span>
           </div>
         </div>
       </div>

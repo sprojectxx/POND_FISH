@@ -1,197 +1,101 @@
 'use client';
 
+import { useCallback, useState } from 'react';
 import Link from 'next/link';
-import EmptyState from '../components/EmptyState';
+import CustomerAuthModal from '../components/CustomerAuthModal';
+import { getCustomerSession } from '../lib/customer-session';
 import ErrorState from '../components/ErrorState';
-import { Check, ArrowRight } from '../components/Icons';
 import usePublicSubscriptionPlans from '../components/usePublicSubscriptionPlans';
+
+const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2, minimumFractionDigits: 0 });
+const quantity = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 3 });
+const factsStyle = { display: 'grid', gap: '12px', margin: '20px 0 0' };
+const rowStyle = { display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 12px', color: '#334155' };
+const valueStyle = { margin: 0, color: '#0f2c59', fontWeight: 750 };
 
 export default function SubscriptionsPage() {
   const { plans, loading, error, retry } = usePublicSubscriptionPlans();
+  const [signInOpen, setSignInOpen] = useState(false);
+  const [requestedPlan, setRequestedPlan] = useState(null);
+  const [showCheckoutNotice, setShowCheckoutNotice] = useState(false);
+  const closeSignIn = useCallback(() => setSignInOpen(false), []);
+  const handleSignIn = useCallback(() => {
+    setSignInOpen(false);
+    setShowCheckoutNotice(true);
+  }, []);
+
+  function handleBuy(plan) {
+    setRequestedPlan(plan.id);
+    const signedIn = Boolean(getCustomerSession()?.token);
+    setShowCheckoutNotice(signedIn);
+    if (!signedIn) setSignInOpen(true);
+  }
 
   return (
     <div className="pf-subs-page">
       <div className="pf-container">
-        {/* 1. Page Header Section */}
-        <div className="pf-subs-header">
-          <h1 className="pf-subs-title">
-            Fresh Catch Subscription Plans
-          </h1>
-          <p className="pf-subs-subtitle">
-            Subscriptions convert your upfront plan fee into PondFish Store Credit to spend on daily fresh lake harvest, combined with a weekly quantity allowance to reserve prime morning catches.
-          </p>
-        </div>
+        <header className="pf-subs-header">
+          <h1 className="pf-subs-title">Fish subscription plans</h1>
+          <p className="pf-subs-subtitle">Compare weekly prices, store credit, and how much eligible fish each plan can cover.</p>
+        </header>
 
-        {/* 2. Visual Direction Callout: Store Credit Concept Banner */}
-        <div className="pf-subs-banner">
-          <div className="pf-subs-banner-copy">
-            <div className="pf-subs-banner-eyebrow">
-              Store Credit &amp; Weekly Allowance
-            </div>
-            <h2 className="pf-subs-banner-title">
-              Upfront Plan Fees Become PondFish Store Credit
-            </h2>
-            <p className="pf-subs-banner-desc">
-              Subscriptions convert your upfront plan fee into PondFish Store Credit to spend on daily fresh lake harvest, combined with a weekly quantity allowance to reserve prime morning catches before walk-ins open.
-            </p>
-          </div>
-          <div className="pf-subs-banner-stats">
-            <div className="pf-subs-stat-card">
-              <div className="pf-subs-stat-val green">Store Credit</div>
-              <div className="pf-subs-stat-lbl">Account Balance</div>
-            </div>
-            <div className="pf-subs-stat-card">
-              <div className="pf-subs-stat-val blue">Weekly Quota</div>
-              <div className="pf-subs-stat-lbl">Weight Allowance</div>
-            </div>
-          </div>
-        </div>
-
-        {/* 3. Subscription Plans Grid */}
         {loading ? (
-          <div className="pf-subs-plans-grid">
-            {[1, 2, 3].map((i) => (
-              <div
-                key={i}
-                className="pf-plan-card"
-                style={{ height: '480px' }}
-              >
-                <div>
-                  <div style={{ width: '120px', height: '24px', borderRadius: '6px', background: '#e2e8f0', marginBottom: '20px' }}></div>
-                  <div style={{ width: '60%', height: '36px', borderRadius: '6px', background: '#e2e8f0', marginBottom: '12px' }}></div>
-                  <div style={{ width: '85%', height: '16px', borderRadius: '6px', background: '#f1f5f9', marginBottom: '28px' }}></div>
-                  <div style={{ width: '100%', height: '70px', borderRadius: '12px', background: '#f1f5f9', marginBottom: '24px' }}></div>
-                </div>
-                <div style={{ width: '100%', height: '48px', borderRadius: '12px', background: '#e2e8f0' }}></div>
-              </div>
-            ))}
-          </div>
+          <p role="status">Loading subscription plans…</p>
         ) : error ? (
-          <ErrorState
-            title="Subscription Plans Unavailable"
-            message={error}
-            onRetry={retry}
-          />
+          <ErrorState title="Could not load subscription plans" message={error} onRetry={retry} />
         ) : plans.length === 0 ? (
-          <EmptyState
-            title="No Subscription Plans Configured"
-            message="Subscription plans are currently undergoing seasonal review. Please visit our Bangalore counter for walk-in fresh catch rates."
-            actionLabel="Browse Fish Catalogue"
-            onAction={() => window.location.href = '/#fish-availability'}
-          />
+          <div>
+            <p>No subscription plans are available right now.</p>
+            <Link href="/fish">Browse the fish catalogue</Link>
+          </div>
         ) : (
-          <div className="pf-subs-plans-grid">
-            {plans.map((plan) => (
-                <div key={plan.id} className="pf-plan-card">
-                  <div>
-                    {/* Plan Title */}
-                    <h3 className="pf-plan-card-title">
-                      {plan.title}
-                    </h3>
-
-                    {/* Price */}
-                    <div className="pf-plan-card-pricing">
-                      <span className="pf-plan-card-price">
-                        ₹{plan.price.toLocaleString('en-IN')}
-                      </span>
-                      <span className="pf-plan-card-validity">
-                        / {plan.validityDays} days validity
-                      </span>
-                    </div>
-
-                    {/* Store Credit Box */}
-                    <div className="pf-plan-credit-box">
-                      <div className="pf-plan-credit-tag">
-                        Monetary Store Credit
-                      </div>
-                      <div className="pf-plan-credit-amount">
-                        Get ₹{plan.creditAmount.toLocaleString('en-IN')} Store Credit
-                      </div>
-                      <div className="pf-plan-credit-desc">
-                        Full monetary balance credited to your store account to spend on fresh lake catch.
-                      </div>
-                    </div>
-
-                    {/* Weekly Limits & Key Features List */}
-                    <div className="pf-plan-perks">
-                      <div className="pf-plan-perk-item">
-                        <Check size={16} color="#159c57" style={{ marginTop: '2px', flexShrink: 0 }} />
-                        <div>
-                          <strong style={{ color: '#0f2c59' }}>Weekly Reservation Quota:</strong>{' '}
-                          <span style={{ color: '#475569' }}>Up to <strong style={{ color: '#1e56a0' }}>{plan.weeklyQtyLimitKg} kg/week</strong> priority reserve allowance.</span>
-                        </div>
-                      </div>
-
-                      <div className="pf-plan-perk-item">
-                        <Check size={16} color="#159c57" style={{ marginTop: '2px', flexShrink: 0 }} />
-                        <div>
-                          <strong style={{ color: '#0f2c59' }}>Store Credit Balance:</strong>{' '}
-                          <span style={{ color: '#475569' }}>Valid against all eligible daily fresh fish varieties at Bangalore counter.</span>
-                        </div>
-                      </div>
-
-                      <div className="pf-plan-perk-item">
-                        <Check size={16} color="#159c57" style={{ marginTop: '2px', flexShrink: 0 }} />
-                        <div>
-                          <strong style={{ color: '#0f2c59' }}>07:00 AM Morning Truck Priority:</strong>{' '}
-                          <span style={{ color: '#475569' }}>Lock in peak freshness before morning walk-in rush.</span>
-                        </div>
-                      </div>
-
-                      <div className="pf-plan-perk-item">
-                        <Check size={16} color="#159c57" style={{ marginTop: '2px', flexShrink: 0 }} />
-                        <div>
-                          <strong style={{ color: '#0f2c59' }}>Validity Window:</strong>{' '}
-                          <span style={{ color: '#475569' }}>Active for {plan.validityDays} days from server activation.</span>
-                        </div>
-                      </div>
-                    </div>
+          <>
+            <div className="pf-subs-plans-grid">
+              {plans.map((plan) => (
+                <article key={plan.id} className="pf-plan-card">
+                  <h2 className="pf-plan-card-title">{plan.title}</h2>
+                  <div className="pf-plan-card-pricing">
+                    <span className="pf-plan-card-price">{rupees.format(plan.price)}</span>
+                    <span className="pf-plan-card-validity">/ week</span>
                   </div>
+                  <dl style={factsStyle}>
+                    <div style={rowStyle}><dt>Store credit</dt><dd style={valueStyle}>{rupees.format(plan.creditAmount)}</dd></div>
+                    <div style={rowStyle}><dt>Weekly fish allowance</dt><dd style={valueStyle}>{quantity.format(plan.weeklyQtyLimitKg)} kg</dd></div>
+                    <div style={rowStyle}><dt>Plan validity</dt><dd style={valueStyle}>{plan.validityDays} days</dd></div>
+                  </dl>
+                  <p style={{ color: '#0f2c59', fontWeight: 700, margin: '14px 0 0' }}>
+                    ₹100 for the first kg of any fish.
+                  </p>
+                  <p style={{ color: '#334155', margin: '14px 0' }}>
+                    Priority booking for the 7 am fish delivery, before walk-in sales begin.
+                  </p>
+                  <button type="button" className="pf-plan-cta-btn" onClick={() => handleBuy(plan)}
+                    aria-label={'Buy plan: ' + plan.title}>
+                    Buy plan
+                  </button>
+                  {showCheckoutNotice && requestedPlan === plan.id && (
+                    <p role="status" style={{ color: '#334155', margin: '10px 0 0' }}>
+                      Online subscription checkout is not available yet. You have not been charged.
+                    </p>
+                  )}
+                </article>
+              ))}
+            </div>
 
-                  <Link href="/contact" className="pf-plan-cta-btn">
-                    <span>Ask the store about this plan</span>
-                    <ArrowRight size={16} />
-                  </Link>
-                </div>
-            ))}
-          </div>
+            <section className="pf-subs-edu-card" aria-labelledby="subscription-terms">
+              <h2 id="subscription-terms" className="pf-subs-edu-title">How store credit works</h2>
+              <p className="pf-subs-edu-item-text">
+                Store credit is your rupee balance. Your weekly allowance is the maximum weight of eligible fish that credit can cover each week.
+                You may owe a balance if you run out of credit, go over the weekly allowance, or choose fish your plan doesn’t cover.
+              </p>
+              <p className="pf-subs-edu-item-text" style={{ marginTop: '12px' }}>
+                Online subscription checkout isn’t available yet. <Link href="/contact">Contact the store</Link> for more information.
+              </p>
+            </section>
+          </>
         )}
-
-        {/* 4. Educational Section: Weekly Allowance vs. Monetary Credit */}
-        <div className="pf-subs-edu-card">
-          <h2 className="pf-subs-edu-title">
-            Understanding Your Subscription: Credit vs. Weekly Allowance
-          </h2>
-          <div className="pf-subs-edu-grid">
-            <div className="pf-subs-edu-item">
-              <h3 className="pf-subs-edu-item-heading">
-                Monetary Store Credit (₹)
-              </h3>
-              <p className="pf-subs-edu-item-text">
-                This is your stored rupee balance. When you collect or order fish, the itemized total is deducted from this credit balance. You pay zero extra unless your order exceeds this amount.
-              </p>
-            </div>
-
-            <div className="pf-subs-edu-item">
-              <h3 className="pf-subs-edu-item-heading">
-                Weekly Allowance Quota (kg)
-              </h3>
-              <p className="pf-subs-edu-item-text">
-                The weekly weight allowance is set by your plan and resets each week.
-              </p>
-            </div>
-
-            <div className="pf-subs-edu-item">
-              <h3 className="pf-subs-edu-item-heading">
-                How to Subscribe
-              </h3>
-              <p className="pf-subs-edu-item-text">
-                Contact the PondFish store to ask about subscribing. Online checkout is currently unavailable on this website.
-              </p>
-            </div>
-          </div>
-        </div>
       </div>
+      <CustomerAuthModal open={signInOpen} onClose={closeSignIn} onSuccess={handleSignIn} />
     </div>
   );
 }

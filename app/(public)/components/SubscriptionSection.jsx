@@ -14,7 +14,6 @@ export default function SubscriptionSection() {
       <div className="pf-container">
         <div className="pf-section-head">
           <div>
-            <p className="pf-eyebrow">SEAFOOD MEMBERSHIP &amp; WALLET</p>
             <h2 className="pf-section-title">Fresh fish subscription plans</h2>
           </div>
         </div>
@@ -34,7 +33,7 @@ export default function SubscriptionSection() {
               <div style={{ marginBottom: '20px', paddingBottom: '16px', borderBottom: '1px solid #f1f5f9' }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: '4px' }}>
                   <span style={{ fontSize: '32px', fontWeight: '900', color: '#1e56a0' }}>₹{plan.price.toLocaleString('en-IN')}</span>
-                  <span style={{ fontSize: '12px', fontWeight: '700', color: '#64748b' }}>/ {plan.validityDays} days validity</span>
+                  <span style={{ fontSize: '12px', fontWeight: '700', color: '#64748b' }}>/ week</span>
                 </div>
                 <div style={{
                   display: 'inline-block',
@@ -52,6 +51,13 @@ export default function SubscriptionSection() {
 
               <p style={{ color: '#334155', fontSize: '13px', marginBottom: '24px', flex: 1 }}>
                 ₹{plan.creditAmount.toLocaleString('en-IN')} store credit
+              </p>
+
+              <p style={{ color: '#334155', fontSize: '13px', fontWeight: '700', marginBottom: '8px' }}>
+                ₹100 for the first kg of any fish.
+              </p>
+              <p style={{ color: '#334155', fontSize: '13px', marginBottom: '16px' }}>
+                Priority booking for the 7 am fish delivery, before walk-in sales begin.
               </p>
 
               <Link

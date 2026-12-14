@@ -22,6 +22,16 @@ function OfferRays() {
   return <svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M5 7l2-5m3 7 5-4m-4 9 5-1" /></svg>;
 }
 
+export function FishAvailabilityBadge({ state }) {
+  const status = state === 'out' ? 'Out of stock' : state === 'online' ? 'Book online' : 'In store only';
+  return (
+    <p className={styles.status} data-status={state}>
+      <AvailabilityIcon state={state} />
+      <span>{status}</span>
+    </p>
+  );
+}
+
 export default function FishCard({ fish, eager, headingLevel = 2, featuredOffer = false }) {
   const Heading = headingLevel === 3 ? 'h3' : 'h2';
   const titleId = useId();
@@ -42,7 +52,6 @@ export default function FishCard({ fish, eager, headingLevel = 2, featuredOffer 
   const showFeaturedOffer = featuredOffer && inStock && hasDiscount && Number.isFinite(baseAmount) && Number.isFinite(priceAmount);
   const savings = showFeaturedOffer ? Math.round((baseAmount - priceAmount) * 100) / 100 : 0;
   const state = !inStock ? 'out' : online ? 'online' : 'store';
-  const status = !inStock ? 'Out of stock' : online ? 'Book online' : 'In store only';
 
   return (
     <article className={showFeaturedOffer ? styles.card + ' ' + styles.featuredCard : styles.card}>
@@ -57,10 +66,7 @@ export default function FishCard({ fish, eager, headingLevel = 2, featuredOffer 
         </div>
         <div className={styles.cardBody}>
           <Heading id={titleId}>{fish.name}</Heading>
-          <p className={styles.status} data-status={state}>
-            <AvailabilityIcon state={state} />
-            <span>{status}</span>
-          </p>
+          <FishAvailabilityBadge state={state} />
           <div className={styles.cardBottom}>
             <div>
               {hasDiscount && !showFeaturedOffer && (

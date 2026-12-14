@@ -32,7 +32,6 @@ export default function FishAvailability({ fish, loading, error, retry }) {
       <div className="pf-container">
         <div className="pf-section-head">
           <div>
-            <p className="pf-eyebrow">FRESH FROM OUR STORE COUNTER</p>
             <h2 className="pf-section-title">Fresh fish, clear prices.</h2>
           </div>
           {!loading && !error && (

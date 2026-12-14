@@ -1,0 +1,14 @@
+.page { width:100%; max-width:1060px; margin-inline:auto; padding:clamp(28px,5vw,64px) clamp(16px,4vw,28px) 72px; }
+.header { margin-bottom:clamp(20px,4vw,32px); }
+.header h1 { margin:0 0 10px; color:#0f2c59; font-size:clamp(2rem,5vw,3rem); font-weight:850; line-height:1.1; letter-spacing:-.035em; }
+.header p,.card p { max-width:62ch; margin:0; color:#425b73; line-height:1.6; }
+.grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.card { min-width:0; padding:clamp(18px,3.2vw,30px); border:1px solid #d7e2ee; border-radius:16px; background:#fff; }
+.card h2 { margin:12px 0 8px; color:#0f2c59; font-size:1.25rem; font-weight:800; }
+.icon { display:grid; width:40px; height:40px; place-items:center; background:#e8f2fa; color:#1e56a0; border-radius:11px; }
+.actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px 20px; margin-top:18px; }
+.actions a { max-width:100%; }
+.textLink { display:inline-flex; align-items:center; gap:7px; min-height:44px; color:#174f8b; text-decoration:underline; text-underline-offset:.18em; font-weight:700; }
+.address { display:grid; gap:3px; font-style:normal; line-height:1.55; color:#334155; }
+.card .hoursNote { margin-top:8px; font-size:.875rem; }
+@media (max-width:620px) { .grid { grid-template-columns:minmax(0,1fr); } }
