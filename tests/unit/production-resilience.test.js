@@ -67,6 +67,35 @@ test('Production Resilience: DB Pool Sizing & Transaction Rollback Resilience', 
     assert.strictEqual(p.options.statement_timeout, 10000);
   });
 
+  await t.test('Vercel uses the shared Supabase transaction port while preserving other database URLs', async () => {
+    const { DATABASE_URL, VERCEL } = process.env;
+    const sessionUrl = 'postgresql://postgres.fixture:p%40ss@aws-0-test.pooler.supabase.com:5432/postgres?sslmode=require';
+    const transactionUrl = sessionUrl.replace(':5432/', ':6543/');
+    const directUrl = 'postgresql://postgres:fixture@db.fixture.supabase.co:5432/postgres';
+    const localUrl = 'postgresql://mock:mock@localhost:5432/mock_db';
+
+    try {
+      for (const [onVercel, configuredUrl, expectedUrl] of [
+        [true, sessionUrl, transactionUrl],
+        [true, transactionUrl, transactionUrl],
+        [true, directUrl, directUrl],
+        [true, localUrl, localUrl],
+        [false, sessionUrl, sessionUrl],
+      ]) {
+        if (onVercel) process.env.VERCEL = '1';
+        else delete process.env.VERCEL;
+        process.env.DATABASE_URL = configuredUrl;
+        await pool.resetPool();
+        assert.strictEqual(pool.getPool().options.connectionString, expectedUrl);
+      }
+    } finally {
+      process.env.DATABASE_URL = DATABASE_URL;
+      if (VERCEL === undefined) delete process.env.VERCEL;
+      else process.env.VERCEL = VERCEL;
+      await pool.resetPool();
+    }
+  });
+
   await t.test('withTransaction preserves original error even if client.query("ROLLBACK") fails', async () => {
     const originalConnect = pool.getPool().connect;
     let rollbackAttempted = false;
