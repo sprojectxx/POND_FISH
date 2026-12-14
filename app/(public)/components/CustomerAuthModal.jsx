@@ -2,20 +2,28 @@
 
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import styles from './CustomerAuthModal.module.css';
 import { saveCustomerSession } from '../lib/customer-session';
 
 /**
  * Reusable PondFish Customer Phone + OTP Sign-In Modal
  * Uses /api/v1/customer/auth/send-otp & /api/v1/customer/auth/verify-otp.
  */
-export default function CustomerAuthModal({
-  open,
+export default function CustomerAuthModal({ open, ...props }) {
+  return open ? <CustomerAuthDialog {...props} /> : null;
+}
+
+function CustomerAuthDialog({
   onClose,
   onSuccess,
   orderSummary = null,
 }) {
   const [mounted, setMounted] = useState(false);
-  const [step, setStep] = useState('phone'); // 'phone' | 'otp'
+  const [step, setStep] = useState('phone');
+  const [register, setRegister] = useState(false);
+  const [pendingSession, setPendingSession] = useState(null);
+  const [name, setName] = useState('');
+  const [area, setArea] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
   const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
@@ -29,26 +37,23 @@ export default function CustomerAuthModal({
   }, []);
 
   useEffect(() => {
-    if (!open) return;
-    setError(null);
-    setInfoMsg(null);
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose?.();
+      if (e.key === 'Escape' && !loading) onClose?.();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [loading, onClose]);
 
   useEffect(() => {
-    if (!open || !resendAt) return undefined;
+    if (step !== 'otp' || !resendAt) return undefined;
     const timer = setInterval(() => {
       setNow(Date.now());
       if (Date.now() >= resendAt) clearInterval(timer);
     }, 1000);
     return () => clearInterval(timer);
-  }, [open, resendAt]);
+  }, [step, resendAt]);
 
-  if (!open || !mounted) return null;
+  if (!mounted) return null;
   const remaining = Math.max(0, Math.ceil((resendAt - now) / 1000));
 
   const cleanMobile = mobileNumber.replace(/\D/g, '').slice(-10);
@@ -100,6 +105,7 @@ export default function CustomerAuthModal({
 
   const handleVerifyOtp = async (e) => {
     e.preventDefault();
+    if (loading) return;
     setError(null);
 
     const trimmedOtp = otp.trim();
@@ -124,12 +130,19 @@ export default function CustomerAuthModal({
         return;
       }
 
-      saveCustomerSession({
-        token: json.data.token,
-        customer: json.data.customer,
-      });
-      onSuccess?.(json.data);
-      onClose?.();
+      if (!json.data.customer) {
+        setError('Could not load your account. Please try signing in again.');
+        return;
+      }
+      if (!json.data.customer.name?.trim()) {
+        // Keep the verified session private to this dialog until setup is saved.
+        setPendingSession(json.data);
+        setArea(json.data.customer.area || '');
+        setInfoMsg(null);
+        setStep('profile');
+      } else {
+        finishSignIn(json.data);
+      }
     } catch {
       setError('Network error while verifying OTP.');
     } finally {
@@ -137,294 +150,187 @@ export default function CustomerAuthModal({
     }
   };
 
+
+  function finishSignIn(session) {
+    saveCustomerSession(session);
+    onSuccess?.(session);
+    onClose?.();
+  }
+
+  async function handleSaveProfile(event) {
+    event.preventDefault();
+    if (loading || !pendingSession?.token) return;
+    setError(null);
+    const cleanName = name.trim();
+    const cleanArea = area.trim();
+    if (cleanName.length < 2 || (cleanArea && cleanArea.length < 2)) {
+      setError(cleanName.length < 2 ? 'Enter at least two characters for your name.' : 'Enter at least two characters for your area, or leave it blank.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await fetch('/api/v1/customer/profile', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + pendingSession.token,
+        },
+        body: JSON.stringify({ name: cleanName, ...(cleanArea ? { area: cleanArea } : {}) }),
+      });
+      if (response.status === 401) {
+        setPendingSession(null);
+        setResendAt(0);
+        setOtp('');
+        setStep('phone');
+        setError('Your session expired. Verify your number again to continue.');
+        return;
+      }
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success || !result.data?.name) {
+        setError(result.error?.message || 'Could not save your profile. Please try again.');
+        return;
+      }
+      finishSignIn({
+        ...pendingSession,
+        customer: { ...pendingSession.customer, ...result.data },
+        isProfileComplete: result.data.isProfileComplete,
+      });
+    } catch {
+      setError('Network error while saving your profile. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="pf-customer-auth-title"
-      onClick={() => onClose?.()}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(15, 44, 89, 0.55)',
-        backdropFilter: 'blur(3px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px',
-        zIndex: 10000,
-      }}
-    >
-      <div
+    <div className={styles.overlay} onClick={() => { if (!loading) onClose?.(); }}>
+      <section
+        className={styles.dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pf-customer-auth-title"
+        aria-describedby="pf-customer-auth-help"
         onClick={(e) => e.stopPropagation()}
-        style={{
-          width: '100%',
-          maxWidth: '420px',
-          background: '#ffffff',
-          borderRadius: '18px',
-          border: '1px solid #e2e8f0',
-          boxShadow: '0 20px 50px rgba(15, 44, 89, 0.25)',
-          padding: '28px 24px',
-          position: 'relative',
-          color: '#0f2c59',
+        onKeyDown={(e) => {
+          if (e.key !== 'Tab') return;
+          const controls = [...e.currentTarget.querySelectorAll('button:not(:disabled), input:not(:disabled)')];
+          const edge = e.shiftKey ? controls[0] : controls.at(-1);
+          if (!edge || document.activeElement !== edge) return;
+          e.preventDefault();
+          (e.shiftKey ? controls.at(-1) : controls[0])?.focus();
         }}
       >
-        <button
-          type="button"
-          onClick={() => onClose?.()}
-          aria-label="Close login popup"
-          style={{
-            position: 'absolute',
-            top: '16px',
-            right: '16px',
-            width: '32px',
-            height: '32px',
-            borderRadius: '8px',
-            border: '1px solid #e2e8f0',
-            background: '#f8fafc',
-            color: '#475569',
-            fontSize: '18px',
-            fontWeight: '700',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          &times;
+        <button type="button" className={styles.close} disabled={loading} onClick={() => onClose?.()} aria-label="Close login popup">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
         </button>
 
-        <div style={{ fontSize: '11px', fontWeight: '800', color: '#1e56a0', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '6px' }}>
-          Customer Sign In
-        </div>
-        <h2 id="pf-customer-auth-title" style={{ fontSize: '22px', fontWeight: '900', color: '#0f2c59', margin: '0 0 8px 0' }}>
-          {orderSummary ? 'Login to Place Your Order' : 'Sign In to PondFish'}
-        </h2>
-        <p style={{ fontSize: '13.5px', color: '#475569', lineHeight: '1.55', margin: '0 0 18px 0' }}>
-          {orderSummary
-            ? 'Enter your mobile number to sign in and continue with your fresh catch order.'
-            : 'Access your bookings, subscription plan, wallet balance, and saved cart.'}
-        </p>
+        <header className={styles.heading}>
+          <div className={styles.eyebrow}>{step === 'profile' ? 'Almost done' : step === 'otp' ? 'Verify phone' : register ? 'New customer' : 'Customer account'}</div>
+          <h2 id="pf-customer-auth-title">
+            {step === 'profile' ? 'Set up your profile' : step === 'otp' ? 'Verify your number' : register ? 'Create your PondFish account' : orderSummary ? 'Sign in to place your order' : 'Sign in to PondFish'}
+          </h2>
+          <p id="pf-customer-auth-help">
+            {step === 'otp'
+              ? <><span className={styles.number}>+91 {cleanMobile}</span>{' '}<button type="button" className={styles.textButton} disabled={loading} onClick={() => {
+                  setStep('phone');
+                  setResendAt(0);
+                  setOtp('');
+                  setError(null);
+                  setInfoMsg(null);
+                }}>Change number</button></>
+              : step === 'profile' ? 'Enter the name we should use for your pickups.'
+              : register ? 'We’ll create your account after you verify your mobile number.'
+              : orderSummary ? 'Use your mobile number to continue to checkout.' : 'Use your mobile number to access your bookings, plan and wallet.'}
+          </p>
+        </header>
 
         {orderSummary && (
-          <div
-            style={{
-              background: '#f8fafc',
-              border: '1px solid #e2e8f0',
-              borderRadius: '12px',
-              padding: '12px 14px',
-              marginBottom: '18px',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              fontSize: '13px',
-            }}
-          >
-            <span style={{ color: '#475569', fontWeight: '600' }}>
-              {orderSummary.fishName} ({orderSummary.weightKg} kg)
-            </span>
-            <span style={{ color: '#0f2c59', fontWeight: '900' }}>
-              ₹{Number(orderSummary.totalPrice || 0).toLocaleString('en-IN')}
-            </span>
+          <div className={styles.order}>
+            <span>{orderSummary.fishName} ({orderSummary.weightKg} kg)</span>
+            <strong>{'\u20B9'}{Number(orderSummary.totalPrice || 0).toLocaleString('en-IN')}</strong>
           </div>
         )}
 
-        {error && (
-          <div
-            role="alert"
-            style={{
-              background: '#FEF2F2',
-              border: '1px solid #FECACA',
-              color: '#991B1B',
-              padding: '10px 12px',
-              borderRadius: '10px',
-              fontSize: '12.5px',
-              fontWeight: '600',
-              marginBottom: '14px',
-            }}
-          >
-            {error}
-          </div>
-        )}
-
-        {infoMsg && (
-          <div
-            style={{
-              background: '#EFF6FF',
-              border: '1px solid #BFDBFE',
-              color: '#1E3A8A',
-              padding: '10px 12px',
-              borderRadius: '10px',
-              fontSize: '12.5px',
-              fontWeight: '600',
-              marginBottom: '14px',
-            }}
-          >
-            {infoMsg}
-          </div>
-        )}
+        {infoMsg && <div className={styles.info} role="status">{infoMsg}</div>}
+        {error && <div className={styles.error} role="alert">{error}</div>}
 
         {step === 'phone' ? (
-          <form onSubmit={handleSendOtp} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <form className={styles.form} onSubmit={handleSendOtp}>
             <div>
-              <label htmlFor="pf-customer-phone" style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#334155', marginBottom: '6px' }}>
-                Mobile Number
-              </label>
-              <div style={{ display: 'flex', alignItems: 'center', border: '1px solid #cbd5e1', borderRadius: '10px', overflow: 'hidden', background: '#f8fafc' }}>
-                <span style={{ padding: '11px 12px', fontSize: '13.5px', fontWeight: '700', color: '#475569', borderRight: '1px solid #e2e8f0', background: '#f1f5f9' }}>
-                  +91
-                </span>
+              <label htmlFor="pf-customer-phone">Mobile number</label>
+              <div className={styles.field}>
+                <span className={styles.prefix}>+91</span>
                 <input
+                  key="phone"
                   id="pf-customer-phone"
                   type="tel"
                   inputMode="numeric"
+                  autoComplete="tel-national"
                   maxLength={10}
-                  placeholder="9876543210"
+                  placeholder="10-digit mobile number"
                   value={mobileNumber}
                   onChange={(e) => setMobileNumber(e.target.value.replace(/\D/g, '').slice(0, 10))}
                   autoFocus
-                  style={{
-                    flex: 1,
-                    border: 'none',
-                    outline: 'none',
-                    padding: '11px 12px',
-                    fontSize: '14px',
-                    fontWeight: '600',
-                    color: '#0f2c59',
-                    background: 'transparent',
-                  }}
                 />
               </div>
             </div>
-
-            <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
-              <button
-                type="button"
-                onClick={() => onClose?.()}
-                style={{
-                  flex: 1,
-                  padding: '12px 16px',
-                  borderRadius: '10px',
-                  border: '1px solid #cbd5e1',
-                  background: '#ffffff',
-                  color: '#0f2c59',
-                  fontSize: '13.5px',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={loading}
-                style={{
-                  flex: 1.5,
-                  padding: '12px 18px',
-                  borderRadius: '10px',
-                  border: 'none',
-                  background: '#1e56a0',
-                  color: '#ffffff',
-                  fontSize: '13.5px',
-                  fontWeight: '800',
-                  cursor: loading ? 'wait' : 'pointer',
-                  boxShadow: '0 4px 12px rgba(30, 86, 160, 0.25)',
-                }}
-              >
-                {loading ? 'Sending OTP...' : 'Send OTP'}
-              </button>
+            <button type="submit" className={styles.primary} disabled={loading}>{loading ? 'Sending OTP…' : 'Send OTP'}</button>
+            <div className={styles.mode}>
+              <span>{register ? 'Already have an account?' : 'New to PondFish?'}</span>
+              <button className={styles.textButton} type="button" disabled={loading} onClick={() => {
+                setRegister(!register);
+                setError(null);
+              }}>{register ? 'Sign in' : 'Create an account'}</button>
+            </div>
+          </form>
+        ) : step === 'otp' ? (
+          <form className={styles.form} onSubmit={handleVerifyOtp}>
+            <div>
+              <label htmlFor="pf-customer-otp">6-digit OTP</label>
+              <div className={styles.field}>
+                <input
+                  key="otp"
+                  id="pf-customer-otp"
+                  className={styles.otp}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  placeholder="000000"
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  autoFocus
+                />
+              </div>
+            </div>
+            <button type="submit" className={styles.primary} disabled={loading}>{loading ? 'Verifying…' : 'Verify & Continue'}</button>
+            <div className={styles.resend}>
+              {remaining > 0 ? <span>Resend in {remaining}s</span> : <button type="button" className={styles.textButton} onClick={handleSendOtp} disabled={loading}>Resend code</button>}
             </div>
           </form>
         ) : (
-          <form onSubmit={handleVerifyOtp} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <form className={styles.form} onSubmit={handleSaveProfile}>
             <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                <label htmlFor="pf-customer-otp" style={{ fontSize: '12px', fontWeight: '700', color: '#334155' }}>
-                  6-Digit OTP (+91 {cleanMobile})
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStep('phone');
-                    setResendAt(0);
-                    setOtp('');
-                    setError(null);
-                    setInfoMsg(null);
-                  }}
-                  style={{ background: 'none', border: 'none', color: '#1e56a0', fontSize: '12px', fontWeight: '700', cursor: 'pointer', padding: 0 }}
-                >
-                  Change number
-                </button>
+              <label htmlFor="pf-customer-name">Name</label>
+              <div className={styles.field}>
+                <input id="pf-customer-name" autoComplete="name" maxLength={100} required
+                  value={name} onChange={(event) => setName(event.target.value)} autoFocus />
               </div>
-              <input
-                id="pf-customer-otp"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                placeholder="Enter 6-digit OTP"
-                value={otp}
-                onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                autoFocus
-                style={{
-                  width: '100%',
-                  boxSizing: 'border-box',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '10px',
-                  padding: '11px 12px',
-                  fontSize: '15px',
-                  fontWeight: '700',
-                  letterSpacing: '0.18em',
-                  color: '#0f2c59',
-                  background: '#f8fafc',
-                  outline: 'none',
-                }}
-              />
             </div>
-
-            <button type="button" onClick={handleSendOtp} disabled={loading || remaining > 0}>
-              {remaining > 0 ? 'Resend in ' + remaining + 's' : 'Request a new code'}
+            <div>
+              <label htmlFor="pf-customer-area">Area or locality (optional)</label>
+              <div className={styles.field}>
+                <input id="pf-customer-area" autoComplete="address-level3" maxLength={100}
+                  value={area} onChange={(event) => setArea(event.target.value)} />
+              </div>
+            </div>
+            <button type="submit" className={styles.primary} disabled={loading}>
+              {loading ? 'Saving...' : 'Save and continue'}
             </button>
-            <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
-              <button
-                type="button"
-                onClick={() => onClose?.()}
-                style={{
-                  flex: 1,
-                  padding: '12px 16px',
-                  borderRadius: '10px',
-                  border: '1px solid #cbd5e1',
-                  background: '#ffffff',
-                  color: '#0f2c59',
-                  fontSize: '13.5px',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={loading}
-                style={{
-                  flex: 1.5,
-                  padding: '12px 18px',
-                  borderRadius: '10px',
-                  border: 'none',
-                  background: '#1e56a0',
-                  color: '#ffffff',
-                  fontSize: '13.5px',
-                  fontWeight: '800',
-                  cursor: loading ? 'wait' : 'pointer',
-                  boxShadow: '0 4px 12px rgba(30, 86, 160, 0.25)',
-                }}
-              >
-                {loading ? 'Verifying...' : 'Verify & Continue'}
-              </button>
-            </div>
           </form>
         )}
-      </div>
+      </section>
     </div>,
     document.body
   );

@@ -176,7 +176,7 @@ export default function FishDetailPage() {
                 {addedWeight !== null && (
                   <div className={styles.feedback}>
                     <span role="status">{addedWeight} kg added to your cart.</span>
-                    <Link href="/account?tab=cart">View cart &rarr;</Link>
+                    <button type="button" onClick={() => window.dispatchEvent(new Event('pondfish-open-cart'))}>View cart &rarr;</button>
                   </div>
                 )}
               </div>

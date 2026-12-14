@@ -1,0 +1,35 @@
+.page { padding: 28px 20px 48px; max-width: 1050px; margin: 0 auto; color: #0f2c59; }
+.intro { margin-bottom: 18px; }
+.intro h1 { margin: 6px 0 0; font-size: clamp(1.65rem, 4vw, 2.15rem); }
+.intro a, .panel a:not(:global(.pf-btn-book)) { color: #1e56a0; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.panel { min-width: 0; padding: clamp(14px, 3vw, 25px); background: white; border: 1px solid #dce6f0; border-radius: 14px; overflow-wrap: anywhere; }
+.panel h2 { margin: 0 0 12px; font-size: 1.15rem; }
+.panel p { color: #475569; line-height: 1.5; }
+.panel .error { color: #991b1b; background: #fef2f2; border-radius: 8px; padding: 10px; }
+.items { list-style: none; margin: 0; padding: 0; }
+.items li { display: flex; justify-content: space-between; gap: 8px 14px; padding: 8px 0; border-bottom: 1px solid #e2e8f0; }
+.items strong { flex-shrink: 0; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+@media (max-width: 690px) { .grid { grid-template-columns: minmax(0, 1fr); } .page { padding: 20px 12px 32px; } }
+
+
+.receiptHeading { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 18px; }
+.receiptHeading h2 { margin: 0; font-size: clamp(1.25rem, 3vw, 1.7rem); }
+.receiptHeading p { margin: 4px 0 0; }
+.successIcon { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 50%; background: #dcfce7; color: #166534; }
+.receiptMeta { display: flex; flex-wrap: wrap; gap: 12px 24px; padding: 12px 14px; border-radius: 9px; background: #f4f8fc; margin-bottom: 18px; }
+.receiptMeta:empty { display: none; }
+.receiptMeta > div { display: grid; gap: 3px; }
+.receiptMeta span, .receiptItemText span { font-size: .83rem; color: #475569; }
+.receiptSectionTitle { font-size: .95rem; margin: 0 0 6px; }
+.receiptItems { list-style: none; margin: 0; padding: 0; }
+.receiptItems li { display: grid; grid-template-columns: 60px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid #e2e8f0; }
+.thumbnail { width: 60px; height: 52px; display: grid; place-items: center; border: 1px solid #e2e8f0; border-radius: 8px; color: #64748b; }
+.thumbnail img { width: 100%; height: 100%; object-fit: contain; }
+.receiptItemText { display: grid; gap: 3px; min-width: 0; }
+.receiptLineTotal { text-align: right; }
+.receiptTotals { display: grid; gap: 6px; margin: 14px 0; max-width: 420px; }
+.receiptTotals > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.receiptTotals dd { margin: 0; font-weight: 700; }
+.receiptNote { font-size: .85rem; margin: -4px 0 14px; }

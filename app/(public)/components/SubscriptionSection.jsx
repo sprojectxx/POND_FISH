@@ -54,7 +54,7 @@ export default function SubscriptionSection() {
               </p>
 
               <p style={{ color: '#334155', fontSize: '13px', fontWeight: '700', marginBottom: '8px' }}>
-                ₹100 for the first kg of any fish.
+                ₹100 off the first kg of an eligible fish, once per order.
               </p>
               <p style={{ color: '#334155', fontSize: '13px', marginBottom: '16px' }}>
                 Priority booking for the 7 am fish delivery, before walk-in sales begin.

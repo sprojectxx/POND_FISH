@@ -1,0 +1,20 @@
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
+.panel { min-width: 0; border: 1px solid #dbe6f0; border-radius: 14px; padding: clamp(14px, 3vw, 24px); background: #fff; color: #0f2c59; overflow-wrap: anywhere; }
+.heading, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.heading { justify-content: space-between; margin-bottom: 12px; }
+.heading h2 { margin: 0; font-size: 1.1rem; }
+.panel p { margin: 6px 0; color: #475569; font-size: .86rem; line-height: 1.5; }
+.facts, .form { display: grid; gap: 10px; margin: 0; }
+.facts div { border-bottom: 1px solid #edf2f7; padding-bottom: 8px; }
+.facts div:last-child { border: 0; padding-bottom: 0; }
+.facts dt, .form label { color: #475569; font-size: .81rem; }
+.facts dd { margin: 3px 0 0; font-weight: 750; }
+.form label { display: grid; gap: 4px; font-weight: 700; }
+.form input { min-width: 0; width: 100%; box-sizing: border-box; min-height: 42px; padding: 8px 11px; background: white; color: #0f2c59; border-radius: 8px; border: 1px solid #cbd5e1; font: inherit; font-size: .95rem; }
+.transactions { margin: 0 0 10px; padding: 0; list-style: none; }
+.transactions li { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; border-bottom: 1px solid #e2e8f0; padding: 9px 0; font-size: .88rem; }
+.transactions li div { display: grid; gap: 3px; }
+.transactions li span { color: #475569; font-size: .78rem; }
+.payment { justify-items: end; margin-left: auto; }
+.status { padding: 2px 7px; border-radius: 999px; background: #e8eef5; text-transform: capitalize; }
+@media (max-width: 700px) { .grid { grid-template-columns: minmax(0, 1fr); } }

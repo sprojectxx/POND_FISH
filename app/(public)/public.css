@@ -1656,21 +1656,38 @@
 
 .pf-account-tabs {
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  gap: 4px;
   background: #ffffff;
-  padding: 5px 6px;
+  padding: 4px;
   border-radius: 12px;
   border: 1px solid #e2e8f0;
   margin-bottom: 20px;
-  overflow-x: auto;
   max-width: 100%;
   box-sizing: border-box;
-  scrollbar-width: none;
 }
 
-.pf-account-tabs::-webkit-scrollbar {
-  display: none;
+.pf-account-tab {
+  min-width: 0;
+  min-height: 44px;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #475569;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.pf-account-tab[aria-pressed="true"] {
+  background: #1e56a0;
+  color: #ffffff;
+}
+
+.pf-account-tab:focus-visible {
+  outline: 2px solid #1e56a0;
+  outline-offset: 2px;
 }
 
 .pf-account-two-col {
@@ -1701,8 +1718,16 @@
   }
 
   .pf-account-tabs {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     width: 100%;
+  }
+
+  .pf-account-tab {
+    padding-inline: 4px;
+    font-size: 12px;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
   }
 
   .pf-account-two-col {

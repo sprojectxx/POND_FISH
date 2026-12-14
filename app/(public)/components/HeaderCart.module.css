@@ -1,0 +1,40 @@
+.trigger, .close { display: inline-grid; place-items: center; position: relative; min-width: 42px; min-height: 42px; padding: 0; border: 1px solid #cbd5e1; border-radius: 9px; background: white; color: #0f2c59; cursor: pointer; flex-shrink: 0; }
+.trigger:hover, .close:hover { background: #edf4fb; }
+.count { position: absolute; top: 1px; right: 1px; min-width: 16px; min-height: 16px; padding: 1px 3px; border: 1px solid white; border-radius: 99px; background: #1e56a0; color: white; font-size: 10px; font-weight: 800; text-align: center; line-height: 13px; }
+.drawer { position: fixed; inset: 0 0 0 auto; margin: 0; border: 0; padding: 0; background: #fff; color: #0f2c59; width: min(100%, 420px); max-width: 100%; height: 100dvh; max-height: 100dvh; box-shadow: -12px 0 36px #0f172a26; }
+.drawer[open] { display: flex; flex-direction: column; }
+.drawer::backdrop { background: #0f172a70; }
+.heading { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid #e2e8f0; }
+.heading h2 { margin: 0; font-size: 1.3rem; }
+.body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 8px 20px; }
+.items { margin: 0; padding: 0; list-style: none; }
+.item { display: grid; gap: 10px; padding: 14px 0; border-bottom: 1px solid #e2e8f0; }
+.item h3 { margin: 0 0 3px; font-size: .94rem; overflow-wrap: anywhere; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+.row > div { min-width: 0; }
+.muted { color: #475569; font-size: .83rem; line-height: 1.45; }
+.stepper { display: inline-flex; align-items: center; border: 1px solid #cbd5e1; border-radius: 8px; font-size: .86rem; font-weight: 700; }
+.stepper button, .remove { min-height: 42px; border: 0; background: transparent; color: inherit; cursor: pointer; font-weight: 800; }
+.stepper button { width: 42px; font-size: 1.1rem; }
+.stepper button:disabled { opacity: .45; cursor: not-allowed; }
+.stepper span { min-width: 52px; text-align: center; }
+.remove { color: #a51f24; padding: 0 6px; text-decoration: underline; }
+.summary { flex: none; padding: 16px 20px max(16px, env(safe-area-inset-bottom)); border-top: 1px solid #e2e8f0; }
+.summary p { margin: 7px 0 12px; }
+.primary { display: flex; justify-content: center; align-items: center; width: 100%; min-height: 46px; padding: 10px 14px; border: 0; border-radius: 9px; background: #154883; color: #fff; font-weight: 800; text-decoration: none; cursor: pointer; }
+.primary:hover { background: #0f2c59; }
+.empty { padding: 24px 0; }
+.empty p { margin: 0 0 14px; }
+.error { color: #991b1b; }
+
+.account { max-width: 115px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1060px) {
+  .siteHeader :global(.pf-nav-links), .siteHeader :global(.pf-btn-app) { display: none !important; }
+  .siteHeader :global(.pf-header-actions) { display: flex !important; margin-left: auto; gap: 7px; }
+  .siteHeader :global(.pf-header-inner) { gap: 7px; }
+  .siteHeader :global(.pf-mobile-hamburger) { display: inline-flex !important; }
+  .siteHeader .account { min-height: 42px; padding: 11px 7px !important; max-width: 91px; }
+}
+@media (max-width: 370px) {
+  .siteHeader :global(.pf-header-inner) > :global(.pf-logo) > div { display: none !important; }
+}

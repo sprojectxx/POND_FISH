@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import { Download, ChevronDown, Menu, X } from './Icons';
 import CustomerAuthModal from './CustomerAuthModal';
+import HeaderCart from './HeaderCart';
+import cartStyles from './HeaderCart.module.css';
 import { getCustomerSession } from '../lib/customer-session';
 
 const navLinks = [
@@ -75,8 +77,16 @@ export default function Header() {
     setFishDropdown(false);
   };
 
+  function openSignIn() {
+    setAuthModalOpen(true);
+  }
+
+  function reviewCart() {
+    router.push('/checkout');
+  }
+
   return (
-    <header className="pf-header">
+    <header className={'pf-header ' + cartStyles.siteHeader}>
       <div className="pf-container">
         <div className="pf-header-inner">
           {/* Brand Logo */}
@@ -160,10 +170,12 @@ export default function Header() {
           </nav>
 
           {/* Right Action CTA (Desktop) */}
-          <div className="pf-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div className="pf-header-actions">
+            <HeaderCart onOpen={closeMenu} onReview={reviewCart} />
             {customer ? (
               <Link
                 href="/account"
+                className={cartStyles.account}
                 style={{
                   padding: '8px 14px',
                   borderRadius: '8px',
@@ -181,7 +193,8 @@ export default function Header() {
             ) : (
               <button
                 type="button"
-                onClick={() => setAuthModalOpen(true)}
+                className={cartStyles.account}
+                onClick={() => openSignIn()}
                 style={{
                   padding: '8px 14px',
                   borderRadius: '8px',
@@ -317,7 +330,7 @@ export default function Header() {
                   type="button"
                   onClick={() => {
                     closeMenu();
-                    setAuthModalOpen(true);
+                    openSignIn();
                   }}
                   style={{
                     width: '100%',
@@ -355,7 +368,6 @@ export default function Header() {
       <CustomerAuthModal
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
-        onSuccess={() => router.push('/account')}
       />
     </header>
   );

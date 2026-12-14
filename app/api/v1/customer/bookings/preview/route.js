@@ -8,6 +8,7 @@
 import { NextResponse } from 'next/server';
 const { verifySessionToken } = require('../../../../../../lib/engines/customer');
 const { previewCheckout } = require('../../../../../../lib/engines/booking');
+const { isWebRazorpayTestEnabled } = require('../../../../../../lib/engines/web-razorpay-test');
 
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +37,9 @@ export async function POST(request) {
 
     return NextResponse.json({
       success: true,
-      data: preview,
+      data: !session.demo && body?.webItems !== undefined && preview.paymentGateway && isWebRazorpayTestEnabled()
+        ? { ...preview, paymentGateway: { ...preview.paymentGateway, webTestEnabled: true } }
+        : preview,
       timestamp: new Date().toISOString(),
     });
   } catch (error) {

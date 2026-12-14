@@ -28,8 +28,8 @@
 .addButton { flex: 1 1 132px; max-width: 230px; min-height: 46px; padding: 10px 16px; border: 0; border-radius: 10px; background: #154883; color: #fff; font-weight: 800; cursor: pointer; }
 .addButton:hover { background: #0f2c59; }
 .feedback { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; padding: 9px 12px; border-radius: 9px; background: #edf8ef; color: #155a31; font-size: .85rem; }
-.feedback a, .unavailable a { color: #154883; font-weight: 800; text-decoration: underline; }
-.feedback a { display: inline-flex; align-items: center; min-height: 32px; }
+.feedback button, .unavailable a { color: #154883; font-weight: 800; text-decoration: underline; }
+.feedback button { display: inline-flex; align-items: center; min-height: 32px; border: 0; background: none; padding: 0; cursor: pointer; }
 .error { margin: 0; color: #96191e; }
 .unavailable { margin: 16px 0 0; font-size: .9rem; color: #475569; line-height: 1.5; }
 @media (max-width: 700px) {

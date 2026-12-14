@@ -1,0 +1,27 @@
+.card { border: 1px solid #dbe6f0; border-radius: 12px; background: #f8fafc; padding: 12px 14px; }
+.summary { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px 18px; }
+.identity { min-width: 0; display: flex; align-items: center; gap: 10px; }
+.identity > span, .items li > span { flex-shrink: 0; }
+.description { min-width: 0; overflow-wrap: anywhere; }
+.description h3 { margin: 3px 0; font-size: .94rem; line-height: 1.35; }
+.description p, .expanded p { margin: 0; font-size: .82rem; line-height: 1.5; color: #475569; }
+.reference { color: #154883; font-size: .78rem; font-weight: 800; }
+.more { font-size: .78rem; font-weight: 700; color: #475569; white-space: nowrap; }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 11px; }
+.status { padding: 4px 8px; border-radius: 99px; background: #e8eef5; color: #334155; font-size: .73rem; font-weight: 800; text-transform: capitalize; }
+.status[data-state='CONFIRMED'], .status[data-state='PENDING_COLLECTION'] { color: #085681; background: #dceffa; }
+.status[data-state='COMPLETED'] { color: #166534; background: #dcfce7; }
+.status[data-state='CANCELLED'], .status[data-state='EXPIRED'] { color: #991b1b; background: #fee2e2; }
+.detailsButton { background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; min-height: 36px; padding: 6px 10px; color: #0f2c59; font-weight: 800; cursor: pointer; }
+.expanded { display: grid; gap: 10px; border-top: 1px solid #e2e8f0; margin-top: 12px; padding-top: 12px; }
+.items { display: grid; padding: 0; margin: 0; list-style: none; }
+.items li { display: grid; grid-template-columns: 60px minmax(0, 1fr) auto; align-items: center; gap: 8px; border-bottom: 1px solid #e2e8f0; padding: 7px 0; }
+.items li > strong { text-align: right; }
+.totals { display: grid; gap: 6px; margin: 0; max-width: 420px; }
+.totals div { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; }
+.totals dd { margin: 0; font-weight: 700; }
+@media (max-width: 480px) {
+  .card { padding: 10px; }
+  .actions { width: 100%; }
+  .detailsButton { min-height: 40px; }
+}

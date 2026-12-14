@@ -64,7 +64,7 @@ export default function SubscriptionsPage() {
                     <div style={rowStyle}><dt>Plan validity</dt><dd style={valueStyle}>{plan.validityDays} days</dd></div>
                   </dl>
                   <p style={{ color: '#0f2c59', fontWeight: 700, margin: '14px 0 0' }}>
-                    ₹100 for the first kg of any fish.
+                    ₹100 off the first kg of an eligible fish, once per order.
                   </p>
                   <p style={{ color: '#334155', margin: '14px 0' }}>
                     Priority booking for the 7 am fish delivery, before walk-in sales begin.

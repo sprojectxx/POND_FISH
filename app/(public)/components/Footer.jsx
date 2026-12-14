@@ -8,6 +8,7 @@ const links = [
   { href: '/discounts', label: "Today's Offers" },
   { href: '/subscriptions', label: 'Subscription Plans' },
   { href: '/#how-it-works', label: 'How It Works' },
+  { href: '/contact', label: 'Contact' },
 ];
 
 const headingStyle = {
@@ -35,11 +36,12 @@ export default function Footer() {
           <div>
             <h3 style={headingStyle}>Visit the store</h3>
 
-            <p style={{ margin: '0 0 6px', fontSize: '13px' }}>Boduppal, Hyderabad</p>
+            <p style={{ margin: '0 0 6px', fontSize: '13px' }}>
+              <a href={store.mapsUrl} target="_blank" rel="noopener noreferrer" className="pf-footer-link" style={{ textDecoration: 'underline', textUnderlineOffset: '3px' }} aria-label="Boduppal, Hyderabad (opens Google Maps in a new tab)">
+                Boduppal, Hyderabad
+              </a>
+            </p>
             <a href={store.tel} className="pf-footer-link">{store.phone}</a>
-            <div style={{ marginTop: '6px' }}>
-              <Link href="/contact" className="pf-footer-link">Address and directions</Link>
-            </div>
           </div>
 
           <nav aria-label="Footer quick links">
@@ -50,6 +52,28 @@ export default function Footer() {
               ))}
             </div>
           </nav>
+        </div>
+
+        <div style={{ margin: '4px 0 18px' }}>
+          <div style={{ position: 'relative' }}>
+            <iframe
+              title="Google Maps preview of PondFish in Boduppal"
+              src={store.embedUrl}
+              loading="lazy"
+              referrerPolicy="strict-origin-when-cross-origin"
+              style={{ display: 'block', width: '100%', height: 'clamp(240px, 36vw, 340px)', border: 0, borderRadius: '12px', background: '#e2e8f0' }}
+            />
+            {/* Leave the original Google Maps attribution and footer links uncovered. */}
+            <a
+              href={store.mapsUrl}
+              aria-label="Open PondFish in Google Maps"
+              style={{ position: 'absolute', inset: '0 0 36px', borderRadius: '12px 12px 0 0' }}
+            />
+          </div>
+          <p style={{ margin: '8px 0 0', fontSize: '13px', color: '#cbd5e1' }}>
+            {store.address.join(', ')}
+            {' '}<a href={store.mapsUrl} className="pf-footer-link" style={{ textDecoration: 'underline' }}>Open in Google Maps</a>
+          </p>
         </div>
 
         <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.1)', paddingTop: '10px', fontSize: '12px', color: '#cbd5e1' }}>
