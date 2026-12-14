@@ -31,7 +31,8 @@ function authenticateRequest(request) {
 export async function POST(request) {
   try {
     const session = authenticateRequest(request);
-    const preview = await previewCheckout(session.customerId, { isDemo: session.demo === true });
+    const body = await request.json().catch(() => null);
+    const preview = await previewCheckout(session.customerId, { isDemo: session.demo === true, webItems: body?.webItems });
 
     return NextResponse.json({
       success: true,
@@ -52,12 +53,12 @@ export async function POST(request) {
       );
     }
 
-    if (error.code === 'EMPTY_CART') {
+    if (['EMPTY_CART', 'INVALID_CART_SELECTION', 'INVALID_DEMO_CART', 'FISH_UNAVAILABLE'].includes(error.code)) {
       return NextResponse.json(
         {
           success: false,
           error: {
-            code: 'EMPTY_CART',
+            code: error.code,
             message: error.message,
           },
         },

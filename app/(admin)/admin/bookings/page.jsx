@@ -711,7 +711,7 @@ export default function AdminBookingsPage() {
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Customer</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Source</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Fish &amp; Quantity</th>
-                <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Total Payment</th>
+                <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Order Value</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Sub / Add. Payment</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Status</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Created</th>
@@ -831,7 +831,7 @@ export default function AdminBookingsPage() {
                             fontWeight: '600',
                           }}
                         >
-                          {b.source || 'Online'}
+                          {b.is_demo ? 'Demo' : b.source || 'Online'}
                         </span>
                       </td>
 
@@ -857,12 +857,14 @@ export default function AdminBookingsPage() {
 
                       {/* Subscription & Additional Payment */}
                       <td style={{ padding: '14px 16px' }}>
+                        {b.is_demo ? <span style={{ fontSize: '12px', color: '#475569' }}>No charge</span> : <>
                         <div style={{ fontSize: '12px', color: b.sub_credit_used > 0 ? '#10B981' : '#64748B', fontWeight: b.sub_credit_used > 0 ? '600' : '400' }}>
                           Wallet: ₹{Number(b.sub_credit_used || 0).toFixed(2)}
                         </div>
                         <div style={{ fontSize: '12px', color: b.razorpay_paid > 0 ? '#1E56A0' : '#64748B', fontWeight: b.razorpay_paid > 0 ? '600' : '400' }}>
                           Paid: ₹{Number(b.razorpay_paid || 0).toFixed(2)}
                         </div>
+                        </>}
                       </td>
 
                       {/* Status */}
@@ -1118,7 +1120,7 @@ export default function AdminBookingsPage() {
                     <div style={{ textAlign: 'right' }}>
                       <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '600' }}>SOURCE</div>
                       <div style={{ fontSize: '13px', color: '#38BDF8', fontWeight: '700', marginTop: '4px' }}>
-                        Online Customer Portal
+                        {bookingDetail.is_demo ? 'Demo · No charge' : 'Online Customer Portal'}
                       </div>
                     </div>
                   </div>
@@ -1197,11 +1199,12 @@ export default function AdminBookingsPage() {
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', color: '#425B73' }}>
-                        <span>Total Booking Amount</span>
+                        <span>Order Value</span>
                         <span style={{ fontWeight: '700', color: '#0F2C59' }}>
                           ₹{Number(bookingDetail.total_amount || 0).toFixed(2)}
                         </span>
                       </div>
+                      {bookingDetail.is_demo && <span>No payment collected and no stock reserved.</span>}
                       <div style={{ display: 'flex', justifyContent: 'space-between', color: '#425B73' }}>
                         <span>Subscription Credit Used</span>
                         <span style={{ fontWeight: '600', color: '#10B981' }}>

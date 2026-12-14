@@ -606,6 +606,8 @@ test('Customer Booking API: Store ID Validation and Fail-Closed Security', async
   });
 
   await t.test('Web checkout preserves the exact selection across shortfalls and successful retries', async (t) => {
+    const previewRoute = loadRoute('../../app/api/v1/customer/bookings/preview/route.js');
+    const detailRoute = loadRoute('../../app/api/v1/customer/bookings/[id]/route.js');
     const paymentEngine = require('../../lib/engines/payment');
     t.mock.method(paymentEngine, 'isRazorpayConfigured', () => true);
 
@@ -634,7 +636,11 @@ test('Customer Booking API: Store ID Validation and Fail-Closed Security', async
       assert.doesNotMatch(sql, /customer_cart_items/, 'Web checkout must leave the persistent cart alone');
       if (sql.includes('FROM customer_subscriptions')) return { rows: [subscription] };
       if (sql.includes('FROM subscription_plan_fish')) return { rows: [{ enabled: true }] };
+      if (sql.includes('FROM inventory') && sql.includes('ANY(')) return { rows: [{ fish_id: fishId, available_quantity: 100 }] };
       if (sql.includes('FROM bookings')) return { rows: booking ? [booking] : [] };
+      if (sql.includes('FROM booking_items')) {
+        return { rows: bookingItems.map((params) => ({ id: 'line-1', fish_name: 'Catla', quantity_kg: params[2], subtotal: params[4] })) };
+      }
       if (sql.includes('INSERT INTO bookings')) {
         bookingInserts++;
         booking = { id: params[11], booking_code: params[1], status: 'CONFIRMED', sub_credit_used: params[4] };
@@ -645,6 +651,12 @@ test('Customer Booking API: Store ID Validation and Fail-Closed Security', async
     };
 
     await withMockPgClient(dispatch, async () => {
+      const previewRequest = () => createCustomerPostRequest(token, { webItems: selection.webCheckout.items });
+      const partialPreview = await previewRoute.POST(previewRequest());
+      assert.strictEqual(partialPreview.status, 200);
+      assert.strictEqual(partialPreview.body.data.summary.basePayableAmount, 1);
+      assert.strictEqual(partialPreview.body.data.canProceedToBooking, false);
+
       for (const [credit, amount] of [[499, 1.02], [499.99, 0.01]]) {
         subscription.credit_balance = credit;
         const result = await customerBookingsRoute.POST(createCustomerPostRequest(token, selection));
@@ -655,11 +667,22 @@ test('Customer Booking API: Store ID Validation and Fail-Closed Security', async
       }
 
       subscription.credit_balance = 500;
+      const staleSelection = { webCheckout: { ...selection.webCheckout, quoteKey: partialPreview.body.data.webQuoteKey } };
+      const stale = await customerBookingsRoute.POST(createCustomerPostRequest(token, staleSelection));
+      assert.strictEqual(stale.status, 409);
+      assert.strictEqual(stale.body.error.code, 'CHECKOUT_CHANGED');
+      assert.strictEqual(bookingInserts, 0);
+
+      const newPreview = await previewRoute.POST(previewRequest());
+      assert.strictEqual(newPreview.body.data.canProceedToBooking, true);
+      selection.webCheckout.quoteKey = newPreview.body.data.webQuoteKey;
       const confirmed = await customerBookingsRoute.POST(createCustomerPostRequest(token, selection));
       assert.strictEqual(confirmed.status, 201);
       assert.match(confirmed.body.data.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
       assert.strictEqual(confirmed.body.data.sub_credit_used, 500);
       assert.strictEqual(bookingItems[0][2], 2);
+      const details = await detailRoute.GET(createCustomerPostRequest(token, {}), { params: { id: confirmed.body.data.id } });
+      assert.deepStrictEqual(details.body.data.items, [{ id: 'line-1', fish_name: 'Catla', quantity_kg: 2, subtotal: 500 }]);
 
       subscription.credit_balance = 0;
       const replay = await customerBookingsRoute.POST(createCustomerPostRequest(token, selection));

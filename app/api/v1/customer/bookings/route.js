@@ -205,6 +205,10 @@ export async function POST(request) {
       );
     }
 
+    if (error.code === 'CHECKOUT_CHANGED') {
+      return NextResponse.json({ success: false, error: { code: error.code, message: error.message } }, { status: 409 });
+    }
+
     if (error.code === 'INSUFFICIENT_INVENTORY') {
       return NextResponse.json(
         {

@@ -4,6 +4,8 @@ import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import CustomerAuthModal from '../components/CustomerAuthModal';
+import BookingDetails, { UPCOMING_BOOKING_STATES } from './BookingDetails';
+import OrderReview from './OrderReview';
 import {
   getCustomerSession,
   clearCustomerSession,
@@ -18,6 +20,10 @@ const TABS = [
 ];
 
 const WEB_CART_KEY = 'pondfish_web_cart';
+const BOOKING_FILTERS = [
+  ['ALL', 'All'], ['UPCOMING', 'Upcoming pickups'], ['COMPLETED', 'Completed'],
+  ['CANCELLED', 'Cancelled'], ['EXPIRED', 'Expired'],
+];
 
 function AccountPageContent() {
   const searchParams = useSearchParams();
@@ -48,6 +54,14 @@ function AccountPageContent() {
   const [transactions, setTransactions] = useState([]);
   const [savingProfile, setSavingProfile] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [review, setReview] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
+
+  const selection = localCart.map((item) => ({ fishId: item.fishId, quantity: Number(item.weightKg) }));
+  const selectionKey = JSON.stringify(selection);
+  const activeReview = review?.selectionKey === selectionKey && review?.token === session?.token ? review : null;
+  const attemptKey = `pondfish_web_checkout:${session?.customer?.id}`;
 
   const loadLocalCart = useCallback(() => {
     try {
@@ -154,32 +168,63 @@ function AccountPageContent() {
     } catch {}
   };
 
+  const handleReviewOrder = async () => {
+    if (!session?.token || localCart.length === 0 || reviewLoading || placingOrder) return;
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setReviewLoading(true);
+    try {
+      const pending = JSON.parse(localStorage.getItem(attemptKey) || 'null');
+      if (pending?.selection === selectionKey && pending.quote?.webQuoteKey) {
+        setReview({ selectionKey, token: session.token, quote: pending.quote });
+        return;
+      }
+      const res = await customerFetch('/api/v1/customer/bookings/preview', {
+        method: 'POST',
+        body: JSON.stringify({ webItems: selection }),
+      });
+      if (!res.ok || !res.data?.data) throw new Error(res.data?.error?.message || 'Unable to review the order.');
+      setReview({ selectionKey, token: session.token, quote: res.data.data });
+    } catch (err) {
+      setErrorMsg(err.message || 'Unable to review the order.');
+    } finally {
+      setReviewLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'cart' && activeReview) document.getElementById('order-review-title')?.focus();
+  }, [activeTab, activeReview]);
+
   const handlePlaceBooking = async () => {
     if (!session?.token) {
       setAuthModalOpen(true);
       return;
     }
-    if (localCart.length === 0 || placingOrder) return;
+    if (!activeReview?.quote.canProceedToBooking || placingOrder) return;
     setPlacingOrder(true);
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      const isDemo = session.customer?.isDemo === true;
-      const selection = localCart.map((item) => ({ fishId: item.fishId, quantity: Number(item.weightKg) }));
       const cartSnapshot = JSON.stringify(localCart);
-      const attemptKey = `pondfish_web_checkout:${session.customer?.id}`;
-      const selectionKey = JSON.stringify(selection);
+      const { quote } = activeReview;
       const pendingAttempt = JSON.parse(localStorage.getItem(attemptKey) || 'null');
       const attemptId = pendingAttempt?.selection === selectionKey ? pendingAttempt.id : crypto.randomUUID();
-      if (attemptId !== pendingAttempt?.id) {
-        localStorage.setItem(attemptKey, JSON.stringify({ id: attemptId, selection: selectionKey }));
-      }
+      const { isDemo, webQuoteKey, items, summary, inventory, paymentGateway, canProceedToBooking } = quote;
+      localStorage.setItem(attemptKey, JSON.stringify({ id: attemptId, selection: selectionKey, quote: {
+        isDemo, webQuoteKey, items, summary, inventory, paymentGateway, canProceedToBooking,
+      } }));
 
       const bookRes = await customerFetch('/api/v1/customer/bookings', {
         method: 'POST',
-        body: JSON.stringify({ webCheckout: { attemptId, items: selection } }),
+        body: JSON.stringify({ webCheckout: { attemptId, items: selection, quoteKey: webQuoteKey } }),
       });
       if (!bookRes.ok || !bookRes.data?.success) {
+        const code = bookRes.data?.error?.code;
+        if (['CHECKOUT_CHANGED', 'INSUFFICIENT_INVENTORY', 'FISH_UNAVAILABLE', 'PAYMENT_REQUIRED', 'PAYMENT_GATEWAY_NOT_CONFIGURED'].includes(code)) {
+          if (JSON.parse(localStorage.getItem(attemptKey) || 'null')?.id === attemptId) localStorage.removeItem(attemptKey);
+          setReview(null);
+        }
         throw new Error(bookRes.data?.error?.message || 'Unable to place booking.');
       }
 
@@ -192,6 +237,9 @@ function AccountPageContent() {
         localStorage.removeItem(attemptKey);
       }
       setSuccessMsg(isDemo ? 'Demo booking placed. No payment was collected.' : 'Booking placed successfully! View your pickup details under Booking History.');
+      setReview(null);
+      setBookingFilter('ALL');
+      setExpandedBookingId(bookRes.data.data.id);
       setActiveTab('bookings');
       await fetchAccountData();
     } catch (err) {
@@ -202,18 +250,23 @@ function AccountPageContent() {
   };
 
   const handleCancelBooking = async (bookingId) => {
+    if (cancelling) return;
+    setCancelling(true);
     setErrorMsg(null);
     setSuccessMsg(null);
-    const res = await customerFetch(`/api/v1/customer/bookings/${encodeURIComponent(bookingId)}/cancel`, {
-      method: 'POST',
-      body: JSON.stringify({}),
-    });
-    if (!res.ok || !res.data?.success) {
-      setErrorMsg(res.data?.error?.message || 'Could not cancel booking.');
-      return;
+    try {
+      const res = await customerFetch(`/api/v1/customer/bookings/${encodeURIComponent(bookingId)}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      if (!res.ok || !res.data?.success) throw new Error(res.data?.error?.message || 'Could not cancel booking.');
+      setSuccessMsg('Booking cancelled.');
+      await fetchAccountData();
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not cancel booking.');
+    } finally {
+      setCancelling(false);
     }
-    setSuccessMsg('Booking cancelled.');
-    fetchAccountData();
   };
 
   const handleSaveProfile = async (e) => {
@@ -248,6 +301,8 @@ function AccountPageContent() {
 
   const filteredBookings = bookings.filter((b) => {
     if (bookingFilter === 'ALL') return true;
+    if (bookingFilter === 'UPCOMING') return UPCOMING_BOOKING_STATES.includes(b.status)
+      && (!b.expires_at || new Date(b.expires_at) > new Date());
     return String(b.status || '').toUpperCase() === bookingFilter;
   });
 
@@ -470,8 +525,10 @@ function AccountPageContent() {
               {/* Tab 1: Cart & Order */}
               {activeTab === 'cart' && (
                 <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '24px' }}>
-                  <h2 style={{ fontSize: '18px', fontWeight: '800', margin: '0 0 16px 0' }}>Your Cart &amp; Pickup Order</h2>
-                  {localCart.length === 0 ? (
+                  {!activeReview && <h2 style={{ fontSize: '18px', fontWeight: '800', margin: '0 0 16px 0' }}>Your cart</h2>}
+                  {activeReview ? (
+                    <OrderReview quote={activeReview.quote} placing={placingOrder} onConfirm={handlePlaceBooking} onEdit={() => setReview(null)} />
+                  ) : localCart.length === 0 ? (
                     <div style={{ padding: '24px 0', color: '#64748b', fontSize: '14px' }}>
                       Your cart is empty.{' '}
                       <Link href="/fish" style={{ color: '#1e56a0', fontWeight: '700' }}>
@@ -524,12 +581,12 @@ function AccountPageContent() {
 
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', paddingTop: '16px', borderTop: '1px solid #e2e8f0' }}>
                         <div style={{ fontSize: '16px', fontWeight: '900' }}>
-                          {session?.customer?.isDemo ? 'Demo total: ' : 'Total Payable: '}<span style={{ color: '#1e56a0' }}>₹{cartTotal.toLocaleString('en-IN')}</span>
+                          Cart subtotal <span style={{ color: '#1e56a0' }}>₹{cartTotal.toLocaleString('en-IN')}</span>
                         </div>
                         <button
                           type="button"
-                          onClick={handlePlaceBooking}
-                          disabled={placingOrder}
+                          onClick={handleReviewOrder}
+                          disabled={reviewLoading || placingOrder}
                           style={{
                             padding: '12px 24px',
                             borderRadius: '10px',
@@ -538,10 +595,10 @@ function AccountPageContent() {
                             color: '#ffffff',
                             fontSize: '14px',
                             fontWeight: '800',
-                            cursor: placingOrder ? 'wait' : 'pointer',
+                            cursor: reviewLoading ? 'wait' : 'pointer',
                           }}
                         >
-                          {placingOrder ? 'Placing Order...' : session?.customer?.isDemo ? 'Place Demo Booking' : 'Place Pickup Order'}
+                          {reviewLoading ? 'Loading order…' : 'Review order'}
                         </button>
                       </div>
                     </>
@@ -555,10 +612,11 @@ function AccountPageContent() {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
                     <h2 style={{ fontSize: '18px', fontWeight: '800', margin: 0 }}>Booking History &amp; Details</h2>
                     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                      {['ALL', 'PENDING', 'COMPLETED', 'CANCELLED'].map((st) => (
+                      {BOOKING_FILTERS.map(([st, label]) => (
                         <button
                           key={st}
                           type="button"
+                          aria-pressed={bookingFilter === st}
                           onClick={() => setBookingFilter(st)}
                           style={{
                             padding: '6px 12px',
@@ -571,7 +629,7 @@ function AccountPageContent() {
                             cursor: 'pointer',
                           }}
                         >
-                          {st}
+                          {label}
                         </button>
                       ))}
                     </div>
@@ -596,6 +654,7 @@ function AccountPageContent() {
                                 <div style={{ fontSize: '12px', color: '#64748b' }}>
                                   {b.created_at ? new Date(b.created_at).toLocaleString('en-IN') : ''}
                                 </div>
+                                {b.is_demo && <div style={{ fontSize: '12px', color: '#475569' }}>Demo · No charge</div>}
                               </div>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                                 <span style={{ padding: '4px 10px', borderRadius: '9999px', fontSize: '11.5px', fontWeight: '800', background: '#e0f2fe', color: '#0369a1' }}>
@@ -606,6 +665,7 @@ function AccountPageContent() {
                                 </span>
                                 <button
                                   type="button"
+                                  aria-expanded={isExpanded}
                                   onClick={() => setExpandedBookingId(isExpanded ? null : b.id)}
                                   style={{ background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '5px 10px', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}
                                 >
@@ -614,29 +674,7 @@ function AccountPageContent() {
                               </div>
                             </div>
 
-                            {isExpanded && (
-                              <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px solid #e2e8f0', fontSize: '13px', color: '#334155' }}>
-                                {Array.isArray(b.items) && b.items.length > 0 && (
-                                  <div style={{ marginBottom: '10px' }}>
-                                    {b.items.map((it, idx) => (
-                                      <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}>
-                                        <span>{it.fish_name || it.fishName || 'Fish'} × {it.quantity_kg || it.quantityKg} kg</span>
-                                        <span>₹{Number(it.line_total || it.lineTotal || 0).toLocaleString('en-IN')}</span>
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                                {statusUpper === 'PENDING' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCancelBooking(b.id)}
-                                    style={{ padding: '7px 14px', borderRadius: '8px', border: '1px solid #fecaca', background: '#fef2f2', color: '#dc2626', fontSize: '12.5px', fontWeight: '700', cursor: 'pointer' }}
-                                  >
-                                    Cancel Booking
-                                  </button>
-                                )}
-                              </div>
-                            )}
+                            {isExpanded && <BookingDetails key={b.id} bookingId={b.id} onCancel={handleCancelBooking} cancelling={cancelling} />}
                           </div>
                         );
                       })}
