@@ -6,6 +6,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { AdminSubNav, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
 export default function AdminCategoriesPage() {
@@ -133,7 +134,7 @@ export default function AdminCategoriesPage() {
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || Number(deleteTarget.fish_count) > 0) return;
     setActionLoading(true);
     try {
       const res = await fetch(`/api/v1/admin/categories/${deleteTarget.id}`, {
@@ -192,7 +193,7 @@ export default function AdminCategoriesPage() {
   const totalFishAssigned = categories.reduce((sum, c) => sum + Number(c.fish_count || 0), 0);
 
   return (
-    <div className="pf-admin-page-shell">
+    <div className="pf-admin-page-shell pf-inventory-shell">
       <AdminSubNav
         tabs={[
           { label: 'Fish Varieties & Stock', href: '/admin/fish', exact: true },
@@ -385,7 +386,7 @@ export default function AdminCategoriesPage() {
                     </td>
 
                     <td style={{ padding: '14px 18px' }}>
-                      <span style={{
+                      <Link href={'/admin/fish?category=' + encodeURIComponent(cat.id)} aria-label={`View ${cat.fish_count || 0} fish varieties in ${cat.name}`} style={{
                         background: '#EFF6FF',
                         color: '#1E56A0',
                         padding: '4px 10px',
@@ -395,7 +396,7 @@ export default function AdminCategoriesPage() {
                         fontSize: '12px',
                       }}>
                         {cat.fish_count || 0} varieties
-                      </span>
+                      </Link>
                     </td>
 
                     <td style={{ padding: '14px 18px', color: '#0F2C59', fontWeight: '700' }}>
@@ -777,7 +778,8 @@ export default function AdminCategoriesPage() {
               Are you sure you want to delete <strong style={{ color: '#0F2C59' }}>{deleteTarget.name}</strong>?
               {Number(deleteTarget.fish_count) > 0 && (
                 <span style={{ display: 'block', color: '#DC2626', fontWeight: '600', marginTop: '6px' }}>
-                  Warning: {deleteTarget.fish_count} fish varieties currently belong to this category. Deletion is blocked while varieties are assigned.
+                  Reassign the {deleteTarget.fish_count} fish varieties before deleting this category.{' '}
+                  <Link href={'/admin/fish?category=' + encodeURIComponent(deleteTarget.id)} style={{ textDecoration: 'underline' }}>View assigned fish</Link>
                 </span>
               )}
             </p>
@@ -840,7 +842,7 @@ export default function AdminCategoriesPage() {
               <button
                 type="button"
                 onClick={handleDelete}
-                disabled={actionLoading}
+                disabled={actionLoading || Number(deleteTarget.fish_count) > 0}
                 style={{
                   flex: 1,
                   background: '#DC2626',

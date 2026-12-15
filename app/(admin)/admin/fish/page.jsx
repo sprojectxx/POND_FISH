@@ -10,6 +10,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
 import { LOW_STOCK_KG } from '@/lib/admin-operations';
+import { canBookFish, getStockSummary } from '@/lib/admin-inventory';
 
 // Cloudflare Edge Cache CDN normalizer
 const FISH_CDN_BASE = 'https://pondfish-cdn.sprojectxx.workers.dev/fish-assets';
@@ -34,7 +35,9 @@ export default function AdminFishPage() {
   const [eligibilityFilter, setEligibilityFilter] = useState('ALL');
   const [stockFilter, setStockFilter] = useState('ALL');
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('stock') === 'low') setStockFilter('LOW');
+    const filters = new URLSearchParams(window.location.search);
+    if (filters.get('stock') === 'low') setStockFilter('LOW');
+    if (filters.get('category')) setCategoryFilter(filters.get('category'));
   }, []);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(25);
@@ -312,7 +315,7 @@ export default function AdminFishPage() {
       const matchFresh = freshnessFilter === 'ALL' || f.freshness_state === freshnessFilter;
       const matchElig =
         eligibilityFilter === 'ALL' ||
-        (eligibilityFilter === 'ONLINE' && f.online_bookable) ||
+        (eligibilityFilter === 'ONLINE' && canBookFish(f)) ||
         (eligibilityFilter === 'PHYSICAL' && f.physical_available) ||
         (eligibilityFilter === 'OFFLINE' && !f.online_bookable && !f.physical_available);
 
@@ -335,10 +338,9 @@ export default function AdminFishPage() {
   // Metrics
   const metrics = useMemo(() => {
     const total = fishList.length;
-    const online = fishList.filter((f) => f.online_bookable).length;
+    const { online, counterKg, lowStock } = getStockSummary(fishList, LOW_STOCK_KG);
     const freshCount = fishList.filter((f) => f.freshness_state === 'GREEN').length;
-    const totalStock = fishList.reduce((acc, f) => acc + Number(f.available_quantity || 0), 0);
-    return { total, online, freshCount, totalStock };
+    return { total, online, freshCount, counterKg, lowStock };
   }, [fishList]);
 
   // Helper for freshness styling matching the storefront theme
@@ -388,7 +390,7 @@ export default function AdminFishPage() {
   };
 
   return (
-    <div className="pf-admin-page-shell">
+    <div className="pf-admin-page-shell pf-inventory-shell">
       <AdminSubNav
         tabs={[
           { label: 'Fish Varieties & Stock', href: '/admin/fish', exact: true },
@@ -557,9 +559,9 @@ export default function AdminFishPage() {
           <div className="pf-admin-kpi-value" style={{ color: '#10B981' }}>{metrics.freshCount}</div>
         </div>
         <div className="pf-admin-kpi-card">
-          <div className="pf-admin-kpi-label">COUNTER STOCK</div>
+          <div className="pf-admin-kpi-label">COUNTER STOCK AVAILABLE</div>
           <div className="pf-admin-kpi-value" style={{ color: '#D97706' }}>
-            {metrics.totalStock.toFixed(1)} <span style={{ fontSize: '16px', fontWeight: '700', color: '#64748B' }}>kg</span>
+            {metrics.counterKg.toFixed(1)} <span style={{ fontSize: '16px', fontWeight: '700', color: '#64748B' }}>kg</span>
           </div>
         </div>
       </div>
@@ -692,6 +694,14 @@ export default function AdminFishPage() {
             ]}
             style={{ minWidth: '185px' }}
           />
+          <button
+            type="button"
+            className="pf-admin-btn pf-admin-btn-secondary pf-inventory-low-stock"
+            aria-pressed={stockFilter === 'LOW'}
+            onClick={() => setStockFilter(stockFilter === 'LOW' ? 'ALL' : 'LOW')}
+          >
+            Low stock ({metrics.lowStock})
+          </button>
           <AdminSelect
             id="fish-stock-filter"
             value={stockFilter}
@@ -827,13 +837,13 @@ export default function AdminFishPage() {
                         transition: 'transform 0.2s ease, box-shadow 0.2s ease',
                       }}
                     >
-                      {/* Image Frame (Matching Storefront FishCard: 180px, contain, light bg) */}
+                      {/* Card image: keep the whole fish visible */}
                       <div
                         style={{
                           position: 'relative',
                           width: '100%',
-                          height: '180px',
-                          backgroundColor: '#F8FAFC',
+                          height: '208px',
+                          backgroundColor: '#FFFFFF',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -849,7 +859,6 @@ export default function AdminFishPage() {
                               width: '100%',
                               height: '100%',
                               objectFit: 'contain',
-                              padding: '14px',
                               transition: 'transform 0.3s ease',
                             }}
                             onError={(e) => {
@@ -956,10 +965,11 @@ export default function AdminFishPage() {
 
                           <div style={{ textAlign: 'right' }}>
                             <div style={{ fontSize: '13px', fontWeight: '800', color: Number(f.available_quantity) > 0 ? '#0F2C59' : '#DC2626' }}>
-                              {Number(f.available_quantity || 0).toFixed(1)} kg left
+                              Available: {Number(f.available_quantity || 0).toFixed(1)} kg
                             </div>
                             <div style={{ fontSize: '10.5px', color: '#64748B' }}>
-                              Phys: {Number(f.physical_quantity || 0).toFixed(1)} | Res: {Number(f.reserved_quantity || 0).toFixed(1)}
+                              Reserved: {Number(f.reserved_quantity || 0).toFixed(1)} kg<br />
+                              On hand: {Number(f.physical_quantity || 0).toFixed(1)} kg
                             </div>
                           </div>
                         </div>
@@ -1197,10 +1207,11 @@ export default function AdminFishPage() {
                           {/* Inventory */}
                           <td style={{ padding: '14px 18px' }}>
                             <div style={{ fontWeight: '700', color: Number(f.available_quantity) > 0 ? '#0F2C59' : '#DC2626', fontSize: '13px' }}>
-                              {Number(f.available_quantity || 0).toFixed(1)} kg
+                              Available: {Number(f.available_quantity || 0).toFixed(1)} kg
                             </div>
                             <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px', whiteSpace: 'nowrap' }}>
-                              Phys: <span style={{ color: '#0F2C59', fontWeight: '600' }}>{Number(f.physical_quantity || 0).toFixed(1)}</span> | Res: <span style={{ color: '#64748B' }}>{Number(f.reserved_quantity || 0).toFixed(1)}</span>
+                              Reserved: {Number(f.reserved_quantity || 0).toFixed(1)} kg<br />
+                              On hand: {Number(f.physical_quantity || 0).toFixed(1)} kg
                             </div>
                           </td>
 

@@ -11,12 +11,13 @@
 import React, { useState, useEffect, useCallback, useTransition } from 'react';
 import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
-import { PICKUPS_DUE } from '@/lib/admin-operations';
+import { PICKUPS_DUE, BOOKING_ACTIVE_STATUSES, bookingDisplayStatus } from '@/lib/admin-operations';
 
 const STATUS_CONFIG = {
   CREATED: { label: 'Created', bg: '#F1F5F9', text: '#64748B', border: '#E2E8F0' },
   CONFIRMED: { label: 'Confirmed', bg: '#EFF6FF', text: '#1E56A0', border: '#BFDBFE' },
   PENDING_COLLECTION: { label: 'Pending Collection', bg: '#FEF3C7', text: '#D97706', border: '#FDE68A' },
+  OVERDUE: { label: 'Overdue', bg: '#FFF1F2', text: '#9F1239', border: '#FECDD3' },
   COMPLETED: { label: 'Completed', bg: '#ECFDF5', text: '#159C57', border: '#A7F3D0' },
   CANCELLED: { label: 'Cancelled', bg: '#FEF2F2', text: '#DC2626', border: '#FECACA' },
   EXPIRED: { label: 'Expired', bg: '#F8FAFC', text: '#94A3B8', border: '#E2E8F0' },
@@ -30,6 +31,7 @@ export default function AdminBookingsPage() {
     confirmed: 0,
     pendingCollection: 0,
     pickupsDue: 0,
+    overdue: 0,
     completed: 0,
     cancelled: 0,
     expired: 0,
@@ -49,7 +51,6 @@ export default function AdminBookingsPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [filtersReady, setFiltersReady] = useState(false);
-  const [sourceFilter, setSourceFilter] = useState('ALL');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
@@ -98,7 +99,6 @@ export default function AdminBookingsPage() {
 
         if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
         if (statusFilter && statusFilter !== 'ALL') params.set('status', statusFilter);
-        if (sourceFilter && sourceFilter !== 'ALL') params.set('source', sourceFilter);
         if (statusFilter !== PICKUPS_DUE && dateFrom) params.set('dateFrom', dateFrom);
         if (statusFilter !== PICKUPS_DUE && dateTo) params.set('dateTo', dateTo);
 
@@ -118,7 +118,7 @@ export default function AdminBookingsPage() {
         setLoading(false);
       }
     },
-    [pagination.page, pagination.limit, debouncedSearch, statusFilter, sourceFilter, dateFrom, dateTo]
+    [pagination.page, pagination.limit, debouncedSearch, statusFilter, dateFrom, dateTo]
   );
 
   // Wait for the link's initial filter before sending the first request.
@@ -127,7 +127,7 @@ export default function AdminBookingsPage() {
     startTransition(() => {
       fetchBookings(1);
     });
-  }, [filtersReady, debouncedSearch, statusFilter, sourceFilter, dateFrom, dateTo]);
+  }, [filtersReady, debouncedSearch, statusFilter, dateFrom, dateTo]);
 
   // Fetch Booking Detail
   const openDetail = async (id) => {
@@ -156,6 +156,7 @@ export default function AdminBookingsPage() {
 
   // Open Cancellation Confirmation Modal
   const openCancelModal = (booking) => {
+    if (!BOOKING_ACTIVE_STATUSES.includes(bookingDisplayStatus(booking))) return;
     setCancelModalBooking(booking);
     setCancelReason('Fish unavailable');
     setCancelNotes('');
@@ -217,27 +218,38 @@ export default function AdminBookingsPage() {
   const clearFilters = () => {
     setSearch('');
     setStatusFilter('ALL');
-    setSourceFilter('ALL');
     setDateFrom('');
     setDateTo('');
   };
 
   const hasActiveFilters = Boolean(
-    search.trim() || statusFilter !== 'ALL' || sourceFilter !== 'ALL' || dateFrom || dateTo
+    search.trim() || statusFilter !== 'ALL' || dateFrom || dateTo
   );
+
+  const statusShortcuts = [
+    { key: PICKUPS_DUE, label: 'Pickups due today', count: counts.pickupsDue, primary: true },
+    { key: 'ALL', label: 'All bookings', count: counts.all },
+    { key: 'CONFIRMED', count: counts.confirmed },
+    { key: 'PENDING_COLLECTION', count: counts.pendingCollection },
+    { key: 'OVERDUE', count: counts.overdue },
+    { key: 'COMPLETED', count: counts.completed },
+    { key: 'CANCELLED', count: counts.cancelled },
+    { key: 'EXPIRED', count: counts.expired },
+  ];
 
   return (
     <div className="pf-admin-page-shell">
       <AdminSubNav
         tabs={[
           { label: 'Online Bookings', href: '/admin/bookings' },
-          { label: 'Counter POS Bills & Transactions', href: '/admin/transactions' },
+          { label: 'Transactions', href: '/admin/transactions' },
         ]}
       />
 
       <AdminPageHeader
-        title="Bookings Management"
-        reserveSubtitleSpace
+        title="Online Bookings"
+        subtitle="Manage reservations, pickup deadlines, and booking status."
+        className="pf-order-sales-header"
         actions={
           <button
             id="btn-refresh-bookings"
@@ -325,165 +337,20 @@ export default function AdminBookingsPage() {
         </p>
       )}
 
-      {/* Booking status shortcuts */}
-      <div
-        style={{
-          background: '#F8FAFC',
-          border: '1px solid #E2E8F0',
-          borderRadius: '16px',
-          padding: '8px',
-          marginBottom: '20px',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
-          gap: '8px',
-          boxShadow: '0 2px 8px rgba(15, 44, 89, 0.04)',
-        }}
-        className="pf-admin-metrics-grid"
-      >
-        {[
-          {
-            key: 'ALL',
-            label: 'All Bookings',
-            count: counts.all || 0,
-            dotColor: '#38BDF8',
-            activeBg: '#0F2C59',
-            activeBorder: '#0F2C59',
-            activeText: '#FFFFFF',
-            activeLabel: '#93C5FD',
-            shadow: '0 4px 14px rgba(15, 44, 89, 0.22)',
-          },
-          {
-            key: 'CONFIRMED',
-            label: 'Confirmed',
-            count: counts.confirmed || 0,
-            dotColor: '#2563EB',
-            activeBg: '#EFF6FF',
-            activeBorder: '#1E56A0',
-            activeText: '#1E56A0',
-            activeLabel: '#1E40AF',
-            shadow: '0 4px 14px rgba(30, 86, 160, 0.16)',
-          },
-          {
-            key: PICKUPS_DUE,
-            label: 'Pickups Due Today',
-            count: counts.pickupsDue || 0,
-            dotColor: '#D97706',
-            activeBg: '#FEF3C7',
-            activeBorder: '#D97706',
-            activeText: '#92400E',
-            activeLabel: '#78350F',
-            shadow: '0 4px 14px rgba(15, 44, 89, 0.18)',
-          },
-          {
-            key: 'PENDING_COLLECTION',
-            label: 'Pending Collection',
-            count: counts.pendingCollection || 0,
-            dotColor: '#D97706',
-            activeBg: '#FEF3C7',
-            activeBorder: '#D97706',
-            activeText: '#92400E',
-            activeLabel: '#78350F',
-            shadow: '0 4px 14px rgba(217, 119, 6, 0.18)',
-          },
-          {
-            key: 'COMPLETED',
-            label: 'Fulfilled',
-            count: counts.completed || 0,
-            dotColor: '#16A34A',
-            activeBg: '#DCFCE7',
-            activeBorder: '#16A34A',
-            activeText: '#14532D',
-            activeLabel: '#166534',
-            shadow: '0 4px 14px rgba(22, 163, 74, 0.16)',
-          },
-          {
-            key: 'CANCELLED',
-            label: 'Cancelled',
-            count: counts.cancelled || 0,
-            dotColor: '#DC2626',
-            activeBg: '#FEE2E2',
-            activeBorder: '#DC2626',
-            activeText: '#991B1B',
-            activeLabel: '#7F1D1D',
-            shadow: '0 4px 14px rgba(220, 38, 38, 0.18)',
-          },
-          {
-            key: 'EXPIRED',
-            label: 'Expired (48h)',
-            count: counts.expired || 0,
-            dotColor: '#64748B',
-            activeBg: '#F1F5F9',
-            activeBorder: '#475569',
-            activeText: '#1E293B',
-            activeLabel: '#334155',
-            shadow: '0 4px 14px rgba(71, 85, 105, 0.16)',
-          },
-        ].map((tab) => {
-          const isActive = statusFilter === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setStatusFilter(tab.key)}
-              style={{
-                background: isActive ? tab.activeBg : '#FFFFFF',
-                color: isActive ? tab.activeText : '#0F2C59',
-                border: isActive ? `2px solid ${tab.activeBorder}` : '1px solid #E2E8F0',
-                borderRadius: '12px',
-                padding: isActive ? '11px 13px' : '12px 14px',
-                cursor: 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                transition: 'all 0.15s ease',
-                boxShadow: isActive ? tab.shadow : '0 1px 3px rgba(15, 44, 89, 0.03)',
-                textAlign: 'left',
-                minHeight: '74px',
-              }}
-              onMouseEnter={(e) => {
-                if (!isActive) {
-                  e.currentTarget.style.borderColor = '#CBD5E1';
-                  e.currentTarget.style.background = '#F8FAFC';
-                }
-              }}
-              onMouseLeave={(e) => {
-                if (!isActive) {
-                  e.currentTarget.style.borderColor = '#E2E8F0';
-                  e.currentTarget.style.background = '#FFFFFF';
-                }
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                <span style={{
-                  fontSize: '11px',
-                  fontWeight: '800',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.04em',
-                  color: isActive ? tab.activeLabel : '#64748B',
-                }}>
-                  {tab.label}
-                </span>
-                <span style={{
-                  width: '8px',
-                  height: '8px',
-                  borderRadius: '50%',
-                  background: tab.dotColor,
-                  boxShadow: isActive ? `0 0 6px ${tab.dotColor}` : 'none',
-                  flexShrink: 0,
-                }} />
-              </div>
-              <div style={{
-                fontSize: '24px',
-                fontWeight: '900',
-                marginTop: '4px',
-                color: isActive ? tab.activeText : '#0F2C59',
-                lineHeight: 1.1,
-              }}>
-                {tab.count}
-              </div>
-            </button>
-          );
-        })}
+      <div className="pf-order-filters" role="group" aria-label="Booking shortcuts">
+        {statusShortcuts.map(({ key, label, count, primary }) => (
+          <button
+            key={key}
+            type="button"
+            className="pf-order-filter"
+            data-primary={primary || undefined}
+            aria-pressed={statusFilter === key}
+            onClick={() => setStatusFilter(key)}
+          >
+            {label || STATUS_CONFIG[key].label}
+            <span className="pf-order-filter-count">{count ?? 0}</span>
+          </button>
+        ))}
       </div>
 
       {/* Modern Command Search and Filter Bar */}
@@ -561,24 +428,10 @@ export default function AdminBookingsPage() {
               { value: 'CREATED', label: 'Created' },
               { value: 'CONFIRMED', label: 'Confirmed' },
               { value: 'PENDING_COLLECTION', label: 'Pending Collection' },
-              { value: 'COMPLETED', label: 'Completed' },
+              { value: 'OVERDUE', label: STATUS_CONFIG.OVERDUE.label },
+              { value: 'COMPLETED', label: STATUS_CONFIG.COMPLETED.label },
               { value: 'CANCELLED', label: 'Cancelled' },
               { value: 'EXPIRED', label: 'Expired' },
-            ]}
-            style={{ width: '100%' }}
-          />
-        </div>
-
-        {/* Source Dropdown */}
-        <div style={{ flex: '1 1 140px', minWidth: '130px' }}>
-          <AdminSelect
-            id="select-source-filter"
-            value={sourceFilter}
-            onChange={(val) => setSourceFilter(val)}
-            options={[
-              { value: 'ALL', label: 'All Sources' },
-              { value: 'Online', label: 'Online' },
-              { value: 'Physical-store', label: 'Physical Store' },
             ]}
             style={{ width: '100%' }}
           />
@@ -667,6 +520,10 @@ export default function AdminBookingsPage() {
         )}
       </div>
 
+      {statusFilter === 'OVERDUE' && (
+        <p className="pf-admin-queue-note">The pickup deadline has passed. These bookings are waiting for the expiry process.</p>
+      )}
+
       {/* Bookings Table Card */}
       <div
         className="pf-admin-table-card"
@@ -740,22 +597,20 @@ export default function AdminBookingsPage() {
               <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', color: '#64748B' }}>
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Booking ID</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Customer</th>
-                <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Source</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Fish &amp; Quantity</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Order Value</th>
-                <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Sub / Add. Payment</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Status</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Created</th>
-                <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Expiry / Collection</th>
+                <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Pickup deadline / Collected</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <AdminTableSkeleton columns={10} rows={5} />
+                <AdminTableSkeleton columns={8} rows={5} />
               ) : bookings.length === 0 ? (
                 <tr>
-                  <td colSpan="10" style={{ padding: '80px 20px', textAlign: 'center' }}>
+                  <td colSpan="8" style={{ padding: '80px 20px', textAlign: 'center' }}>
                     <div style={{
                       width: '64px',
                       height: '64px',
@@ -805,10 +660,11 @@ export default function AdminBookingsPage() {
                 </tr>
               ) : (
                 bookings.map((b) => {
-                  const cfg = STATUS_CONFIG[b.status] || STATUS_CONFIG.CREATED;
+                  const displayStatus = bookingDisplayStatus(b);
+                  const cfg = STATUS_CONFIG[displayStatus] || STATUS_CONFIG.CREATED;
                   const isCompleted = b.status === 'COMPLETED';
-                  const isCancellable = ['CREATED', 'CONFIRMED', 'PENDING_COLLECTION'].includes(b.status);
-                  const isExpired = new Date(b.expires_at) < new Date();
+                  const isCancellable = BOOKING_ACTIVE_STATUSES.includes(displayStatus);
+                  const isExpired = displayStatus === 'OVERDUE' || displayStatus === 'EXPIRED';
 
                   return (
                     <tr
@@ -835,7 +691,7 @@ export default function AdminBookingsPage() {
                           {b.booking_code}
                         </div>
                         <div style={{ fontSize: '11px', color: '#94A3B8', fontFamily: 'monospace', marginTop: '4px' }}>
-                          {b.id.substring(0, 8)}...
+                          {b.is_demo ? 'Demo · No charge' : null}
                         </div>
                       </td>
 
@@ -847,23 +703,6 @@ export default function AdminBookingsPage() {
                         <div style={{ fontSize: '12px', color: '#64748B', fontFamily: 'monospace', marginTop: '2px' }}>
                           +91 {b.customer_phone || '—'}
                         </div>
-                      </td>
-
-                      {/* Source */}
-                      <td style={{ padding: '14px 16px' }}>
-                        <span
-                          style={{
-                            background: '#F1F5F9',
-                            color: '#0F2C59',
-                            border: '1px solid #E2E8F0',
-                            padding: '3px 8px',
-                            borderRadius: '6px',
-                            fontSize: '11px',
-                            fontWeight: '600',
-                          }}
-                        >
-                          {b.is_demo ? 'Demo' : b.source || 'Online'}
-                        </span>
                       </td>
 
                       {/* Fish & Quantity */}
@@ -884,18 +723,6 @@ export default function AdminBookingsPage() {
                         <div style={{ fontWeight: '800', color: '#0F2C59', fontSize: '14px' }}>
                           ₹{Number(b.total_amount || 0).toFixed(2)}
                         </div>
-                      </td>
-
-                      {/* Subscription & Additional Payment */}
-                      <td style={{ padding: '14px 16px' }}>
-                        {b.is_demo ? <span style={{ fontSize: '12px', color: '#475569' }}>No charge</span> : <>
-                        <div style={{ fontSize: '12px', color: b.sub_credit_used > 0 ? '#10B981' : '#64748B', fontWeight: b.sub_credit_used > 0 ? '600' : '400' }}>
-                          Wallet: ₹{Number(b.sub_credit_used || 0).toFixed(2)}
-                        </div>
-                        <div style={{ fontSize: '12px', color: b.razorpay_paid > 0 ? '#1E56A0' : '#64748B', fontWeight: b.razorpay_paid > 0 ? '600' : '400' }}>
-                          Paid: ₹{Number(b.razorpay_paid || 0).toFixed(2)}
-                        </div>
-                        </>}
                       </td>
 
                       {/* Status */}
@@ -953,17 +780,18 @@ export default function AdminBookingsPage() {
                         ) : (
                           <div>
                             <div style={{ color: isExpired ? '#EF4444' : '#F59E0B', fontWeight: '600' }}>
-                              {isExpired ? 'Expired window' : '48h Expiry'}
+                              {displayStatus === 'OVERDUE' ? 'Deadline passed' : isExpired ? 'Expired' : 'Pick up by'}
                             </div>
                             <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
                               {b.expires_at
                                 ? new Date(b.expires_at).toLocaleString('en-IN', {
+                                    timeZone: 'Asia/Kolkata',
                                     day: '2-digit',
                                     month: 'short',
                                     hour: '2-digit',
                                     minute: '2-digit',
                                   })
-                                : '48h from creation'}
+                                : 'No deadline set'}
                             </div>
                           </div>
                         )}
@@ -1134,16 +962,16 @@ export default function AdminBookingsPage() {
                       <div style={{ marginTop: '4px' }}>
                         <span
                           style={{
-                            background: STATUS_CONFIG[bookingDetail.status]?.bg || '#334155',
-                            color: STATUS_CONFIG[bookingDetail.status]?.text || '#F8FAFC',
-                            border: `1px solid ${STATUS_CONFIG[bookingDetail.status]?.border || '#475569'}`,
+                            background: STATUS_CONFIG[bookingDisplayStatus(bookingDetail)]?.bg || '#334155',
+                            color: STATUS_CONFIG[bookingDisplayStatus(bookingDetail)]?.text || '#F8FAFC',
+                            border: `1px solid ${STATUS_CONFIG[bookingDisplayStatus(bookingDetail)]?.border || '#475569'}`,
                             padding: '4px 10px',
                             borderRadius: '4px',
                             fontSize: '12px',
                             fontWeight: '700',
                           }}
                         >
-                          {STATUS_CONFIG[bookingDetail.status]?.label || bookingDetail.status}
+                          {STATUS_CONFIG[bookingDisplayStatus(bookingDetail)]?.label || bookingDetail.status}
                         </span>
                       </div>
                     </div>
@@ -1226,7 +1054,7 @@ export default function AdminBookingsPage() {
                   {/* Financial Breakdown */}
                   <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '16px' }}>
                     <div style={{ fontSize: '12px', fontWeight: '700', color: '#64748B', textTransform: 'uppercase', marginBottom: '12px' }}>
-                      Historical Financial Summary
+                      Payment breakdown
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', color: '#425B73' }}>
@@ -1237,13 +1065,13 @@ export default function AdminBookingsPage() {
                       </div>
                       {bookingDetail.is_demo && <span>No payment collected and no stock reserved.</span>}
                       <div style={{ display: 'flex', justifyContent: 'space-between', color: '#425B73' }}>
-                        <span>Subscription Credit Used</span>
+                        <span>Wallet credit used</span>
                         <span style={{ fontWeight: '600', color: '#10B981' }}>
                           ₹{Number(bookingDetail.sub_credit_used || 0).toFixed(2)}
                         </span>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', color: '#425B73' }}>
-                        <span>Additional Online Payment (Razorpay)</span>
+                        <span>Amount paid online</span>
                         <span style={{ fontWeight: '600', color: '#38BDF8' }}>
                           ₹{Number(bookingDetail.razorpay_paid || 0).toFixed(2)}
                         </span>
@@ -1261,7 +1089,7 @@ export default function AdminBookingsPage() {
                   {/* Lifecycle & Expiry */}
                   <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '16px' }}>
                     <div style={{ fontSize: '12px', fontWeight: '700', color: '#64748B', textTransform: 'uppercase', marginBottom: '12px' }}>
-                      48-Hour Lifecycle &amp; Fulfillment
+                      Pickup timeline
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', fontSize: '12px' }}>
                       <div>
@@ -1274,7 +1102,7 @@ export default function AdminBookingsPage() {
                       <div>
                         <div style={{ color: '#64748B' }}>EXPIRY DEADLINE</div>
                         <div style={{ color: '#F59E0B', marginTop: '2px', fontWeight: '600' }}>
-                          {new Date(bookingDetail.expires_at).toLocaleString('en-IN')}
+                          {bookingDetail.expires_at ? new Date(bookingDetail.expires_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Not set'}
                         </div>
                       </div>
 
@@ -1365,7 +1193,7 @@ export default function AdminBookingsPage() {
                 Close
               </button>
 
-              {bookingDetail && ['CREATED', 'CONFIRMED', 'PENDING_COLLECTION'].includes(bookingDetail.status) && (
+              {bookingDetail && BOOKING_ACTIVE_STATUSES.includes(bookingDisplayStatus(bookingDetail)) && (
                 <button
                   id="btn-drawer-cancel-booking"
                   onClick={() => openCancelModal(bookingDetail)}

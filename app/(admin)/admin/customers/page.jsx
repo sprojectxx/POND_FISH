@@ -6,6 +6,7 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
+import Link from 'next/link';
 import { AdminSubNav, AdminPagination, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
 export default function AdminCustomersPage() {
@@ -596,40 +597,6 @@ export default function AdminCustomersPage() {
                             <span>Profile</span>
                           </button>
 
-                          <button
-                            onClick={() => setBlockTarget(c)}
-                            style={{
-                              background: c.isBlocked ? '#ECFDF5' : '#FEF2F2',
-                              border: `1px solid ${c.isBlocked ? '#A7F3D0' : '#FECACA'}`,
-                              color: c.isBlocked ? '#065F46' : '#991B1B',
-                              padding: '6px 12px',
-                              borderRadius: '7px',
-                              fontSize: '12px',
-                              fontWeight: '700',
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              transition: 'all 0.15s ease',
-                            }}
-                          >
-                            {c.isBlocked ? (
-                              <>
-                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                  <polyline points="20 6 9 17 4 12"/>
-                                </svg>
-                                <span>Unblock</span>
-                              </>
-                            ) : (
-                              <>
-                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                  <circle cx="12" cy="12" r="10"/>
-                                  <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>
-                                </svg>
-                                <span>Block</span>
-                              </>
-                            )}
-                          </button>
                         </div>
                       </td>
                     </tr>
@@ -888,7 +855,9 @@ export default function AdminCustomersPage() {
                           <tbody>
                             {customerDetails.bookings.slice(0, 10).map((b, bIdx) => (
                               <tr key={b.id} style={{ borderBottom: bIdx < customerDetails.bookings.length - 1 ? '1px solid #F1F5F9' : 'none' }}>
-                                <td style={{ padding: '10px 14px', fontWeight: '700', color: '#1E56A0' }}>{b.booking_code}</td>
+                                <td style={{ padding: '10px 14px', fontWeight: '700', color: '#1E56A0' }}>{b.booking_code ? (
+                                  <Link style={{ textDecoration: 'underline' }} href={'/admin/bookings?search=' + encodeURIComponent(b.booking_code)}>{b.booking_code}</Link>
+                                ) : 'No booking reference'}</td>
                                 <td style={{ padding: '10px 14px', fontWeight: '700', color: '#0F2C59' }}>₹{Number(b.total_amount).toFixed(2)}</td>
                                 <td style={{ padding: '10px 14px' }}>
                                   <span style={{
@@ -955,7 +924,17 @@ export default function AdminCustomersPage() {
             </div>
 
             {/* Modal Footer */}
-            <div style={{ padding: '16px 24px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', justifyContent: 'flex-end' }}>
+            <div style={{ padding: '16px 24px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '8px' }}>
+              {customerDetails && !detailsLoading && (
+                <>
+                  <Link className="pf-admin-btn pf-admin-btn-secondary" href={'/admin/subscriptions?customerId=' + encodeURIComponent(selectedCustomerId) + '&tab=ledger'}>Wallet history</Link>
+                  {customers.filter((customer) => customer.id === selectedCustomerId).map((customer) => (
+                    <button key={customer.id} type="button" className="pf-admin-btn pf-admin-btn-secondary" style={{ color: customer.isBlocked ? '#065F46' : '#991B1B' }} onClick={() => setBlockTarget(customer)}>
+                      {customer.isBlocked ? 'Unblock account' : 'Block account'}
+                    </button>
+                  ))}
+                </>
+              )}
               <button
                 onClick={() => setSelectedCustomerId(null)}
                 style={{

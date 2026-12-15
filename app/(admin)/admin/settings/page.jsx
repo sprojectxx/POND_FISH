@@ -140,9 +140,21 @@ export default function AdminSettingsPage() {
     }
   };
 
+  const reviewChanges = (key, proposed, fieldLabels, effect) => {
+    const saved = settings?.[key];
+    if (!saved) { setError('Reload the saved settings before saving changes.'); return; }
+    const changes = Object.entries(fieldLabels)
+      .filter(([field]) => String(saved[field] ?? "") !== String(proposed[field] ?? ""))
+      .map(([field, label]) => label + ": " + (saved[field] ?? "not set") + " → " + (proposed[field] ?? "not set"));
+    if (!changes.length) { setSuccessMsg('No changes to save.'); return; }
+    if (window.confirm(["Review changes before saving", ...changes, effect].filter(Boolean).join("\n"))) {
+      saveSetting(key, proposed);
+    }
+  };
+
   const handleStoreInfoSubmit = (e) => {
     e.preventDefault();
-    saveSetting('store_info', storeInfo);
+    reviewChanges('store_info', storeInfo, { name: 'Store name', address: 'Address', phone: 'Phone', openingTime: 'Opens', closingTime: 'Closes' }, 'This does not update the public contact page.');
   };
 
   const handleDestinationSubmit = (e) => {
@@ -166,7 +178,7 @@ export default function AdminSettingsPage() {
 
   const handleOperationalRulesSubmit = (e) => {
     e.preventDefault();
-    saveSetting('operational_rules', operationalRules);
+    reviewChanges('operational_rules', operationalRules, { bookingExpiryHours: 'Pickup window in hours' }, 'Applies to new online bookings only. Existing pickup deadlines stay the same.');
   };
 
   return (
@@ -263,6 +275,7 @@ export default function AdminSettingsPage() {
             <h2 style={{ fontSize: '18px', fontWeight: '800', color: '#0F2C59', margin: '0 0 16px 0' }}>
               Store Info &amp; Operating Hours
             </h2>
+            <p style={{ color: '#64748B', fontSize: '13px', marginTop: 0 }}>Used in admin settings. The public contact page is maintained separately.</p>
             <form onSubmit={handleStoreInfoSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '6px' }}>Store Name</label>
@@ -345,6 +358,55 @@ export default function AdminSettingsPage() {
             </form>
           </div>
 
+          {/* 4. STORE OPERATING RULES */}
+          <div style={{ background: '#FFFFFF', padding: '24px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)' }}>
+            <h2 style={{ fontSize: '18px', fontWeight: '800', color: '#0F2C59', margin: '0 0 16px 0' }}>
+              Store Operating Rules
+            </h2>
+            <form onSubmit={handleOperationalRulesSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '6px' }}>
+                  Online Booking Expiry Window (Hours)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="168"
+                  required
+                  value={operationalRules.bookingExpiryHours}
+                  onChange={(e) => setOperationalRules({ ...operationalRules, bookingExpiryHours: parseInt(e.target.value, 10) })}
+                  style={{ width: '100%', background: '#F8FAFC', border: '1px solid #CBD5E1', borderRadius: '8px', padding: '9px 12px', color: '#0F2C59', fontSize: '13px', boxSizing: 'border-box', outline: 'none' }}
+                />
+                <span style={{ fontSize: '11px', color: '#64748B', marginTop: '6px', display: 'block' }}>
+                  Saved pickup window: {settings?.operational_rules?.bookingExpiryHours ?? 48} hours. Changes apply to new online bookings only. Reserved stock is released when an uncollected booking expires.
+                </span>
+              </div>
+
+              <div style={{ marginTop: '8px', display: 'flex', justifyContent: 'flex-end' }}>
+                <button
+                  type="submit"
+                  disabled={savingKey === 'operational_rules'}
+                  style={{
+                    background: '#1E56A0',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '9px 20px',
+                    fontSize: '13px',
+                    fontWeight: '700',
+                    cursor: savingKey === 'operational_rules' ? 'not-allowed' : 'pointer',
+                    boxShadow: '0 2px 6px rgba(30, 86, 160, 0.25)',
+                    transition: 'all 0.15s ease',
+                  }}
+                >
+                  {savingKey === 'operational_rules' ? 'Saving...' : 'Save Rules'}
+                </button>
+              </div>
+            </form>
+          </div>
+          <details style={{ gridColumn: "1 / -1", background: "#FFFFFF", border: "1px solid #E2E8F0", borderRadius: "16px", padding: "16px 20px" }}>
+            <summary style={{ color: "#0F2C59", cursor: "pointer", fontWeight: "700" }}>Truck &amp; Geofence</summary>
+            <div className="pf-admin-twin-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(460px, 1fr))", gap: "20px", marginTop: "16px" }}>
           {/* 2. STORE DESTINATION & GEOFENCE */}
           <div style={{ background: '#FFFFFF', padding: '24px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
@@ -506,52 +568,8 @@ export default function AdminSettingsPage() {
             </form>
           </div>
 
-          {/* 4. STORE OPERATING RULES */}
-          <div style={{ background: '#FFFFFF', padding: '24px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)' }}>
-            <h2 style={{ fontSize: '18px', fontWeight: '800', color: '#0F2C59', margin: '0 0 16px 0' }}>
-              Store Operating Rules
-            </h2>
-            <form onSubmit={handleOperationalRulesSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '6px' }}>
-                  Online Booking Expiry Window (Hours)
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="168"
-                  required
-                  value={operationalRules.bookingExpiryHours}
-                  onChange={(e) => setOperationalRules({ ...operationalRules, bookingExpiryHours: parseInt(e.target.value, 10) })}
-                  style={{ width: '100%', background: '#F8FAFC', border: '1px solid #CBD5E1', borderRadius: '8px', padding: '9px 12px', color: '#0F2C59', fontSize: '13px', boxSizing: 'border-box', outline: 'none' }}
-                />
-                <span style={{ fontSize: '11px', color: '#64748B', marginTop: '6px', display: 'block' }}>
-                  Standard PondFish authoritative rule is 48 hours before reserved stock is released.
-                </span>
-              </div>
-
-              <div style={{ marginTop: '8px', display: 'flex', justifyContent: 'flex-end' }}>
-                <button
-                  type="submit"
-                  disabled={savingKey === 'operational_rules'}
-                  style={{
-                    background: '#1E56A0',
-                    color: '#FFFFFF',
-                    border: 'none',
-                    borderRadius: '8px',
-                    padding: '9px 20px',
-                    fontSize: '13px',
-                    fontWeight: '700',
-                    cursor: savingKey === 'operational_rules' ? 'not-allowed' : 'pointer',
-                    boxShadow: '0 2px 6px rgba(30, 86, 160, 0.25)',
-                    transition: 'all 0.15s ease',
-                  }}
-                >
-                  {savingKey === 'operational_rules' ? 'Saving...' : 'Save Rules'}
-                </button>
-              </div>
-            </form>
-          </div>
+            </div>
+          </details>
         </div>
       )}
 

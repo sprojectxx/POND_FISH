@@ -22,6 +22,34 @@ const STATUS_CONFIG = {
   CANCELLED: { label: 'Cancelled', bg: '#F8FAFC', text: '#64748B', border: '#E2E8F0' },
 };
 
+const audienceLabels = { ALL: 'Everyone', ACTIVE_SUBSCRIBERS: 'Active subscribers', SPECIFIC_PLAN: 'Specific plan', INDIVIDUAL: 'Individual customer' };
+const channelLabels = { IN_APP: 'Customer inbox', PUSH: 'Android phone alert' };
+
+async function fetchAudiencePreview(audienceType, { planId, customerId } = {}) {
+  const res = await fetch('/api/v1/admin/notifications/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ audienceType, planId: planId || null, customerId: customerId || null }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success || !data.preview) {
+    throw new Error(data.error?.message || 'Could not verify the broadcast audience. Nothing was sent.');
+  }
+  return data.preview;
+}
+
+function confirmBroadcast({ audienceType, channels, preview, scheduledAt }) {
+  const audience = audienceLabels[audienceType] || audienceType;
+  const count = Number(preview.estimatedRecipients);
+  if (!Number.isInteger(count) || count < 0) throw new Error('Could not verify the recipient count.');
+  if (count === 0 && !scheduledAt) throw new Error('This audience has no recipients. Nothing was sent.');
+  const names = audienceType === 'INDIVIDUAL' ? (preview.recipientsPreview || []).map((customer) => customer.name).filter(Boolean).join(', ') : '';
+  const scope = names ? audience + ': ' + names : audience;
+  const timing = scheduledAt ? 'Schedule this broadcast for ' + formatDate(scheduledAt) + ' IST?' : 'Send this broadcast now?';
+  const destination = (channels || []).map((channel) => channelLabels[channel] || channel).join(' and ');
+  return window.confirm([timing, 'Audience: ' + scope, 'Estimated recipients: ' + count, 'Channels: ' + destination, ...(scheduledAt ? ['The audience will be resolved again at send time.'] : [])].join('\n'));
+}
+
 function formatDate(val) {
   if (!val) return '—';
   try {
@@ -293,13 +321,16 @@ export default function AdminNotificationsPage() {
     }
   };
 
-  const handleSendNowExisting = async (broadcastId) => {
-    if (!confirm('Send this broadcast now to its target audience?')) {
-      return;
-    }
-
+  const handleSendNowExisting = async (broadcast) => {
     try {
+      setErrorMsg(null);
       setLoading(true);
+      const audience = typeof broadcast.audience_payload === 'string'
+        ? JSON.parse(broadcast.audience_payload || '{}')
+        : (broadcast.audience_payload || {});
+      const preview = await fetchAudiencePreview(broadcast.audience_type, audience);
+      if (!confirmBroadcast({ audienceType: broadcast.audience_type, channels: broadcast.channels, preview })) return;
+      const broadcastId = broadcast.id;
       const res = await fetch(`/api/v1/admin/notifications/broadcasts/${broadcastId}/dispatch`, {
         method: 'POST',
       });
@@ -356,6 +387,15 @@ export default function AdminNotificationsPage() {
 
     try {
       setComposerSubmitting(true);
+      if (targetMode === 'SCHEDULE' || (targetMode === 'NOW' && !editingBroadcastId)) {
+        const preview = await fetchAudiencePreview(composerForm.audienceType, composerForm);
+        if (!confirmBroadcast({
+          audienceType: composerForm.audienceType,
+          channels: composerForm.channels,
+          preview,
+          scheduledAt: targetMode === 'SCHEDULE' ? composerForm.scheduledAt : null,
+        })) return;
+      }
 
       // Editing existing broadcast
       if (editingBroadcastId) {
@@ -528,11 +568,11 @@ export default function AdminNotificationsPage() {
         </div>
 
         <div className="pf-admin-kpi-card">
-          <div className="pf-admin-kpi-label">Successfully Sent</div>
+          <div className="pf-admin-kpi-label">Sent Campaigns</div>
           <div className="pf-admin-kpi-value" style={{ color: '#059669' }}>
             {broadcastCounts.sent_count}
           </div>
-          <div style={{ fontSize: '12px', color: '#065F46', marginTop: '4px', fontWeight: '500' }}>100% delivered</div>
+          <div style={{ fontSize: '12px', color: '#065F46', marginTop: '4px', fontWeight: '500' }}>{broadcastCounts.sent_count > 0 ? 'See delivery results per campaign' : 'No campaigns marked sent'}</div>
         </div>
 
         <div className="pf-admin-kpi-card">
@@ -901,7 +941,7 @@ export default function AdminNotificationsPage() {
                                     Edit
                                   </button>
                                   <button
-                                    onClick={() => handleSendNowExisting(b.id)}
+                                    onClick={() => handleSendNowExisting(b)}
                                     title="Dispatch immediately now"
                                     style={{
                                       padding: '6px 12px',

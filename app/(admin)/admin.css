@@ -1123,3 +1123,33 @@ div[style*="position:fixed"] div::-webkit-scrollbar-thumb:hover,
   .pf-dashboard-pickup-row { grid-template-columns: minmax(0, 1fr) auto; }
   .pf-dashboard-pickup-row time { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* Orders & Sales: shared tab header and compact status filters. */
+.pf-order-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 14px; }
+.pf-order-filter {
+  display: inline-flex; gap: 7px; align-items: center; min-height: 34px;
+  padding: 5px 10px; border: 1px solid #dce6f0; border-radius: 8px;
+  background: #fff; color: #334155; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer;
+}
+.pf-order-filter[data-primary] { color: #174b8a; background: #edf5ff; border-color: #c2daf7; }
+.pf-order-filter[aria-pressed="true"] { color: #fff; background: #174b8a; border-color: #174b8a; }
+.pf-order-filter:hover { border-color: #7194bc; }
+.pf-order-filter:focus-visible { outline: 2px solid #1e56a0; outline-offset: 2px; }
+.pf-order-filter-count { background: #eaf0f6; color: #334155; border-radius: 6px; padding: 1px 6px; }
+.pf-order-filter[aria-pressed="true"] .pf-order-filter-count { background: #e6f0ff; color: #174b8a; }
+.pf-order-channel { display: inline-block; padding: 3px 7px; border-radius: 6px; background: #edf2f7; color: #334155; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.pf-order-channel-online { background: #edf5ff; color: #174b8a; }
+.pf-order-channel-worker { margin-top: 4px; color: #475569; font-size: 11px; }
+.pf-order-sales-header .pf-admin-page-subtitle { min-height: 2lh; }
+
+/* Fish & Inventory: use the same content edges on all three tabs. */
+.pf-admin-main .pf-inventory-shell { width: min(100%, 1400px) !important; max-width: 1400px !important; margin-inline: auto !important; }
+.pf-admin-main:has(> .pf-inventory-shell) { scrollbar-gutter: stable; }
+.pf-inventory-low-stock { white-space: nowrap; }
+.pf-inventory-low-stock[aria-pressed="true"] { background: #eff6ff; border-color: #93c5fd; color: #1e40af; }
+.pf-inventory-kpi-placeholder { display: inline-block; width: 44px; height: 24px; vertical-align: middle; }
+.pf-inventory-price-preview { margin-bottom: 20px; border: 1px solid #bfdbfe; border-radius: 8px; padding: 10px 14px; background: #eff6ff; font-size: 13px; }
+.pf-inventory-price-preview summary { cursor: pointer; font-weight: 700; }
+.pf-inventory-price-preview p { margin: 8px 0; color: #425b73; }
+.pf-inventory-price-preview ul { max-height: 160px; overflow-y: auto; margin: 0; padding-left: 20px; }
+.pf-inventory-price-preview li + li { margin-top: 4px; }

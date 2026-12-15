@@ -155,13 +155,14 @@ export default function AdminTransactionsPage() {
       <AdminSubNav
         tabs={[
           { label: 'Online Bookings', href: '/admin/bookings' },
-          { label: 'Counter POS Bills & Transactions', href: '/admin/transactions' },
+          { label: 'Transactions', href: '/admin/transactions' },
         ]}
       />
 
       <AdminPageHeader
-        title="Transactions & POS Bills"
-        subtitle="Point-of-sale counter bills and verified online self-checkout transaction ledger"
+        title="Transactions"
+        subtitle="Review counter sales and payments linked to online bookings."
+        className="pf-order-sales-header"
         actions={
           <button
             onClick={() => fetchTransactions(pagination.page)}
@@ -186,7 +187,7 @@ export default function AdminTransactionsPage() {
               <polyline points="1 20 1 14 7 14" />
               <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
             </svg>
-            <span>Refresh Records</span>
+            <span>Refresh</span>
           </button>
         }
       />
@@ -558,15 +559,15 @@ export default function AdminTransactionsPage() {
             <thead>
               <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', color: '#64748B' }}>
                 <th style={{ padding: '14px 16px', fontWeight: '700', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Transaction ID</th>
-                <th style={{ padding: '14px 16px', fontWeight: '700', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Bill ID</th>
+                <th style={{ padding: '14px 16px', fontWeight: '700', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Bill / Booking</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Customer</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Fish Cuts</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', textAlign: 'right', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Qty (kg)</th>
-                <th style={{ padding: '14px 16px', fontWeight: '700', textAlign: 'right', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Bill Amount</th>
-                <th style={{ padding: '14px 16px', fontWeight: '700', textAlign: 'right', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Sub Credit Used</th>
-                <th style={{ padding: '14px 16px', fontWeight: '700', textAlign: 'right', whiteSpace: 'nowrap', minWidth: '110px', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Paid Amount</th>
+                <th style={{ padding: '14px 16px', fontWeight: '700', textAlign: 'right', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Bill total</th>
+                <th style={{ padding: '14px 16px', fontWeight: '700', textAlign: 'right', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Wallet credit</th>
+                <th style={{ padding: '14px 16px', fontWeight: '700', textAlign: 'right', whiteSpace: 'nowrap', minWidth: '110px', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Amount paid</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Payment Method</th>
-                <th style={{ padding: '14px 16px', fontWeight: '700', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Worker / Channel</th>
+                <th style={{ padding: '14px 16px', fontWeight: '700', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Channel / Staff</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Status</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Date / Time</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', textAlign: 'center', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Action</th>
@@ -662,12 +663,16 @@ export default function AdminTransactionsPage() {
 
                       {/* Bill ID */}
                       <td style={{ padding: '14px 16px' }}>
-                        {tx.billNumber ? (
+                        {tx.bookingId ? (
+                          <Link className="pf-dashboard-link" href={`/admin/bookings?search=${encodeURIComponent(tx.bookingCode || tx.bookingId)}`}>
+                            {tx.bookingCode || 'View booking'}
+                          </Link>
+                        ) : tx.billNumber ? (
                           <span style={{ fontFamily: 'monospace', color: '#0F2C59', background: '#F1F5F9', border: '1px solid #E2E8F0', padding: '3px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: '600' }}>
                             {tx.billNumber}
                           </span>
                         ) : (
-                          <span style={{ color: '#64748B', fontSize: '12px' }}>Online Order</span>
+                          <span style={{ color: '#64748B', fontSize: '12px' }}>No bill reference</span>
                         )}
                       </td>
 
@@ -744,11 +749,11 @@ export default function AdminTransactionsPage() {
                         </span>
                       </td>
 
-                      {/* Worker Attribution */}
                       <td style={{ padding: '14px 16px' }}>
-                        <div style={{ color: tx.workerName ? '#0F2C59' : '#64748B', fontWeight: tx.workerName ? '600' : '400', fontSize: '12px' }}>
-                          {tx.workerName || 'Online Self-Checkout'}
-                        </div>
+                        <span className={`pf-order-channel${tx.bookingId ? ' pf-order-channel-online' : ''}`}>
+                          {tx.bookingId ? 'Online booking' : tx.billId || tx.workerId ? 'Counter sale' : 'Unlinked'}
+                        </span>
+                        {tx.workerId && <div className="pf-order-channel-worker">{tx.workerName}</div>}
                       </td>
 
                       {/* Status */}

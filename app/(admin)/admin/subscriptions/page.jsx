@@ -63,6 +63,11 @@ export default function AdminCustomerSubscriptionsPage() {
   useEffect(() => {
     fetchAvailablePlans();
     handleSearch('');
+    const params = new URLSearchParams(window.location.search);
+    const customerId = params.get('customerId');
+    if (params.get('tab') === 'ledger' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(customerId || '')) {
+      selectCustomer(customerId, true, 'LEDGER');
+    }
   }, []);
 
   // Lock background scroll when any modal is open
@@ -108,8 +113,9 @@ export default function AdminCustomerSubscriptionsPage() {
     }
   };
 
-  const selectCustomer = async (customerId, andOpenDrawer = false) => {
+  const selectCustomer = async (customerId, andOpenDrawer = false, tab = activeTab) => {
     setSelectedCustomerId(customerId);
+    setActiveTab(tab);
     if (andOpenDrawer) {
       setIsDrawerOpen(true);
     }
@@ -120,7 +126,7 @@ export default function AdminCustomerSubscriptionsPage() {
       const data = await res.json();
       if (data.success) {
         setCustomerDetails(data.data);
-        if (activeTab === 'LEDGER') {
+        if (tab === 'LEDGER') {
           fetchLedger(customerId);
         }
       } else {

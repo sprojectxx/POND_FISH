@@ -6,12 +6,14 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { previewDiscountPrice } from '@/lib/admin-inventory';
 import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
 export default function AdminDiscountsPage() {
   const [discounts, setDiscounts] = useState([]);
   const [fishList, setFishList] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [page, setPage] = useState(1);
@@ -51,6 +53,7 @@ export default function AdminDiscountsPage() {
 
       if (discData.success) {
         setDiscounts(discData.discounts || []);
+        setHasLoaded(true);
       } else {
         setErrorMsg(discData.error?.message || 'Failed to load discounts.');
       }
@@ -258,8 +261,23 @@ export default function AdminDiscountsPage() {
 
   const activeCount = discounts.filter((d) => computedStatus(d).label === 'ACTIVE').length;
 
+  const showKpiSkeleton = loading && !hasLoaded;
+  const kpiValue = (value) => showKpiSkeleton ? (
+    <span className="pf-admin-shimmer pf-inventory-kpi-placeholder" role="status" aria-label="Loading total" />
+  ) : hasLoaded ? value : '—';
+  const preview = formData.discount_value === '' ? [] : fishList
+    .filter((fish) => !formData.fish_id || fish.id === formData.fish_id)
+    .map((fish) => ({
+      id: fish.id,
+      name: fish.name,
+      before: Number(fish.unit_price),
+      after: previewDiscountPrice(fish.unit_price, formData.discount_type, formData.discount_value),
+    }))
+    .filter((fish) => fish.after !== null);
+  const rupees = (amount) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(amount);
+
   return (
-    <div className="pf-admin-page-shell">
+    <div className="pf-admin-page-shell pf-inventory-shell">
       <AdminSubNav
         tabs={[
           { label: 'Fish Varieties & Stock', href: '/admin/fish', exact: true },
@@ -340,16 +358,16 @@ export default function AdminDiscountsPage() {
       >
         <div className="pf-admin-kpi-card">
           <div className="pf-admin-kpi-label">TOTAL CAMPAIGNS</div>
-          <div className="pf-admin-kpi-value" style={{ color: '#0F2C59' }}>{discounts.length}</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#0F2C59' }}>{kpiValue(discounts.length)}</div>
         </div>
         <div className="pf-admin-kpi-card">
           <div className="pf-admin-kpi-label">LIVE ACTIVE CODES</div>
-          <div className="pf-admin-kpi-value" style={{ color: '#10B981' }}>{activeCount}</div>
+          <div className="pf-admin-kpi-value" style={{ color: '#10B981' }}>{kpiValue(activeCount)}</div>
         </div>
         <div className="pf-admin-kpi-card">
           <div className="pf-admin-kpi-label">STOREWIDE DISCOUNTS</div>
           <div className="pf-admin-kpi-value" style={{ color: '#1E56A0' }}>
-            {discounts.filter((d) => !d.fish_id).length}
+            {kpiValue(discounts.filter((d) => !d.fish_id).length)}
           </div>
         </div>
       </div>
@@ -430,7 +448,7 @@ export default function AdminDiscountsPage() {
               <th style={{ padding: '14px 18px', fontWeight: '600' }}>Applies To</th>
               <th style={{ padding: '14px 18px', fontWeight: '600' }}>Discount Amount</th>
               <th style={{ padding: '14px 18px', fontWeight: '600' }}>Validity Window</th>
-              <th style={{ padding: '14px 18px', fontWeight: '600' }}>Status</th>
+              <th style={{ padding: '14px 18px', fontWeight: '600' }}>Campaign status</th>
               <th style={{ padding: '14px 18px', fontWeight: '600', textAlign: 'right' }}>Actions</th>
             </tr>
           </thead>
@@ -523,7 +541,8 @@ export default function AdminDiscountsPage() {
                             transition: 'all 0.15s ease',
                             opacity: togglingId === d.id ? 0.75 : 1,
                           }}
-                          title="Click to toggle discount status"
+                          title="Enable or disable this campaign independently of its dates"
+                          aria-label={d.active !== false ? "Disable campaign" : "Enable campaign"}
                         >
                           {togglingId === d.id ? (
                             <svg className="pf-animate-spin" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -540,7 +559,7 @@ export default function AdminDiscountsPage() {
                               }}
                             />
                           )}
-                          <span>{togglingId === d.id ? 'Updating...' : d.active !== false ? 'Active' : 'Disabled'}</span>
+                          <span>{togglingId === d.id ? 'Updating...' : d.active !== false ? 'Enabled' : 'Disabled'}</span>
                         </button>
                         <button
                           type="button"
@@ -814,10 +833,21 @@ export default function AdminDiscountsPage() {
                     checked={formData.active}
                     onChange={(e) => setFormData({ ...formData, active: e.target.checked })}
                   />
-                  <span>Active immediately upon start date</span>
+                  <span>Enable campaign during its validity window</span>
                 </label>
               </div>
 
+              {preview.length > 0 && (
+                <details className="pf-inventory-price-preview" open={Boolean(formData.fish_id)}>
+                  <summary>Price preview per kg ({preview.length} {preview.length === 1 ? "variety" : "varieties"})</summary>
+                  <p>Estimate for this campaign only, before other offers or checkout adjustments.</p>
+                  <ul>
+                    {preview.map((fish) => (
+                      <li key={fish.id}><strong>{fish.name}</strong>: {rupees(fish.before)} to {rupees(fish.after)}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
                 <button
                   type="button"
