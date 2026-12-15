@@ -237,7 +237,7 @@ export default function AdminWorkersPage() {
   return (
     <div className="pf-admin-page-shell">
       <AdminPageHeader
-        title="Staff & Shifts Management"
+        title="Staff Accounts"
         actions={
           <>
             <button
@@ -331,11 +331,11 @@ export default function AdminWorkersPage() {
           <div style={{ fontSize: '28px', fontWeight: '800', color: '#059669', marginTop: '6px' }}>{metrics.active}</div>
         </div>
         <div style={{ background: '#FFFFFF', padding: '20px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)' }}>
-          <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em' }}>TODAY ORDERS FULFILLED</div>
+          <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em' }}>PICKUPS COMPLETED TODAY (IST)</div>
           <div style={{ fontSize: '28px', fontWeight: '800', color: '#1E56A0', marginTop: '6px' }}>{metrics.todayOrders}</div>
         </div>
         <div style={{ background: '#FFFFFF', padding: '20px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)' }}>
-          <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em' }}>MONTHLY FULFILLMENTS</div>
+          <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em' }}>PICKUPS THIS MONTH (IST)</div>
           <div style={{ fontSize: '28px', fontWeight: '800', color: '#D97706', marginTop: '6px' }}>{metrics.monthOrders}</div>
         </div>
       </div>
@@ -470,18 +470,19 @@ export default function AdminWorkersPage() {
                 <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Worker Name</th>
                 <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Mobile (Login ID)</th>
                 <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Access Status</th>
-                <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Today's Orders</th>
-                <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Monthly Orders</th>
+                <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Pickups today</th>
+                <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Pickups this month</th>
+                <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase' }}>Counter sales this month</th>
                 <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Account Created</th>
                 <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <AdminTableSkeleton columns={7} rows={5} />
+                <AdminTableSkeleton columns={8} rows={5} />
               ) : filteredWorkers.length === 0 ? (
                 <tr>
-                  <td colSpan="7" style={{ padding: '48px', textAlign: 'center', color: '#64748B' }}>
+                  <td colSpan="8" style={{ padding: '48px', textAlign: 'center', color: '#64748B' }}>
                     No worker accounts found.
                   </td>
                 </tr>
@@ -562,61 +563,31 @@ export default function AdminWorkersPage() {
                     <td style={{ padding: '14px 18px', color: '#425B73' }}>
                       {w.month_orders || 0}
                     </td>
+                    <td style={{ padding: '14px 18px', color: '#425B73' }}>{w.month_counter_sales || 0}</td>
 
                     <td style={{ padding: '14px 18px', color: '#64748B', fontSize: '12px' }}>
                       {new Date(w.created_at).toLocaleDateString()}
                     </td>
 
                     <td style={{ padding: '14px 18px', textAlign: 'right' }}>
-                      <div style={{ display: 'inline-flex', gap: '8px' }}>
-                        <button
-                          onClick={() => openEditModal(w)}
-                          style={{
-                            background: '#F8FAFC',
-                            border: '1px solid #CBD5E1',
-                            color: '#0F2C59',
-                            padding: '6px 12px',
-                            borderRadius: '8px',
-                            fontSize: '12px',
-                            fontWeight: '600',
-                            cursor: 'pointer',
-                            transition: 'all 0.15s ease',
-                          }}
-                        >
+                      <div style={{ display: 'inline-flex', alignItems: 'flex-start', gap: '8px' }}>
+                        <button type="button" className="pf-admin-btn pf-admin-btn-secondary" onClick={() => openEditModal(w)}>
                           Edit
                         </button>
-                        <button
-                          onClick={() => openResetModal(w)}
-                          style={{
-                            background: '#FFFFFF',
-                            border: '1px solid #CBD5E1',
-                            color: '#1E56A0',
-                            padding: '6px 12px',
-                            borderRadius: '8px',
-                            fontSize: '12px',
-                            fontWeight: '600',
-                            cursor: 'pointer',
-                            transition: 'all 0.15s ease',
-                          }}
-                        >
-                          Reset PIN
-                        </button>
-                        <button
-                          onClick={() => setToggleWorkerTarget(w)}
-                          style={{
-                            background: w.active !== false ? '#FEF2F2' : '#ECFDF5',
-                            border: `1px solid ${w.active !== false ? '#FECACA' : '#A7F3D0'}`,
-                            color: w.active !== false ? '#991B1B' : '#065F46',
-                            padding: '6px 12px',
-                            borderRadius: '8px',
-                            fontSize: '12px',
-                            fontWeight: '700',
-                            cursor: 'pointer',
-                            transition: 'all 0.15s ease',
-                          }}
-                        >
-                          {w.active !== false ? 'Disable' : 'Enable'}
-                        </button>
+                        <details style={{ textAlign: 'right' }}>
+                          <summary className="pf-admin-btn pf-admin-btn-secondary" aria-label={'More actions for ' + w.name}>
+                            More
+                            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
+                              <path d="m3 4.5 3 3 3-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                          </summary>
+                          <div style={{ display: 'grid', gap: '4px', marginTop: '6px', padding: '4px', background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '8px' }}>
+                            <button type="button" className="pf-admin-btn pf-admin-btn-secondary" style={{ whiteSpace: 'nowrap' }} onClick={() => openResetModal(w)}>Reset Password</button>
+                            <button type="button" className="pf-admin-btn pf-admin-btn-secondary" style={{ whiteSpace: 'nowrap', color: w.active !== false ? '#991B1B' : '#065F46' }} onClick={() => setToggleWorkerTarget(w)}>
+                              {w.active !== false ? 'Disable account' : 'Enable account'}
+                            </button>
+                          </div>
+                        </details>
                       </div>
                     </td>
                   </tr>
