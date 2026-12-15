@@ -9,6 +9,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
+import { LOW_STOCK_KG } from '@/lib/admin-operations';
+
 // Cloudflare Edge Cache CDN normalizer
 const FISH_CDN_BASE = 'https://pondfish-cdn.sprojectxx.workers.dev/fish-assets';
 
@@ -30,6 +32,10 @@ export default function AdminFishPage() {
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [freshnessFilter, setFreshnessFilter] = useState('ALL');
   const [eligibilityFilter, setEligibilityFilter] = useState('ALL');
+  const [stockFilter, setStockFilter] = useState('ALL');
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('stock') === 'low') setStockFilter('LOW');
+  }, []);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(25);
   const [actionLoading, setActionLoading] = useState(false);
@@ -310,14 +316,15 @@ export default function AdminFishPage() {
         (eligibilityFilter === 'PHYSICAL' && f.physical_available) ||
         (eligibilityFilter === 'OFFLINE' && !f.online_bookable && !f.physical_available);
 
-      return matchSearch && matchCat && matchFresh && matchElig;
+      const matchStock = stockFilter !== 'LOW' || Number(f.available_quantity ?? 0) < LOW_STOCK_KG;
+      return matchSearch && matchCat && matchFresh && matchElig && matchStock;
     });
-  }, [fishList, search, categoryFilter, freshnessFilter, eligibilityFilter]);
+  }, [fishList, search, categoryFilter, freshnessFilter, eligibilityFilter, stockFilter]);
 
   // Reset to page 1 whenever filters change
   useEffect(() => {
     setPage(1);
-  }, [search, categoryFilter, freshnessFilter, eligibilityFilter]);
+  }, [search, categoryFilter, freshnessFilter, eligibilityFilter, stockFilter]);
 
   const totalPages = Math.ceil(filteredList.length / limit) || 1;
   const paginatedList = useMemo(() => {
@@ -685,6 +692,16 @@ export default function AdminFishPage() {
             ]}
             style={{ minWidth: '185px' }}
           />
+          <AdminSelect
+            id="fish-stock-filter"
+            value={stockFilter}
+            onChange={setStockFilter}
+            options={[
+              { value: 'ALL', label: 'All Stock Levels' },
+              { value: 'LOW', label: `Low Stock (<${LOW_STOCK_KG} kg)` },
+            ]}
+            style={{ minWidth: '168px' }}
+          />
         </div>
       </div>
 
@@ -756,7 +773,7 @@ export default function AdminFishPage() {
                 </div>
                 <h3 style={{ fontSize: '18px', fontWeight: '800', color: '#0F2C59', margin: '0 0 6px' }}>No fish varieties found</h3>
                 <p style={{ margin: '0 0 16px', color: '#64748B', fontSize: '13.5px' }}>
-                  Try resetting your category or freshness filters to see all available inventory.
+                  Try changing your filters to see more fish.
                 </p>
                 <button
                   type="button"

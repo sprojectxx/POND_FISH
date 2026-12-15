@@ -7,12 +7,86 @@
  * transactions, subscriptions, live truck GPS, freshness alerts, and worker activity.
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { StatusBadge, AdminPageHeader } from '@/components/ui';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { AdminPageHeader } from '@/components/ui';
 import { getAdminLoginUrl, isPortalSubdomain } from '@/lib/portal-routing';
+
+import { LOW_STOCK_KG, PICKUPS_DUE } from '@/lib/admin-operations';
+
+function ActionCard({ title, count, detail, href, tone }) {
+  return (
+    <a className="pf-dashboard-action" data-tone={count > 0 ? tone : undefined} href={href}>
+      <span className="pf-dashboard-action-label">
+        {title}
+        <span aria-hidden="true">&rarr;</span>
+      </span>
+      <strong className="pf-dashboard-action-count">{count ?? 'Unavailable'}</strong>
+      <span className="pf-dashboard-action-detail">{detail}</span>
+    </a>
+  );
+}
+
+function Metric({ label, value, unit }) {
+  return (
+    <div className="pf-dashboard-metric">
+      <dt>{label}</dt>
+      <dd>{value}{unit && <small> {unit}</small>}</dd>
+    </div>
+  );
+}
+
+function DashboardSkeleton() {
+  return (
+    <div className="pf-dashboard-overview" aria-busy="true" aria-label="Loading dashboard metrics">
+      <div className="pf-dashboard-trio" aria-hidden="true">
+        {[0, 1, 2].map((key) => <div className="pf-admin-shimmer pf-dashboard-action-skeleton" key={key} />)}
+      </div>
+      <div className="pf-dashboard-panels" aria-hidden="true">
+        {[0, 1].map((key) => <div className="pf-admin-shimmer pf-dashboard-panel-skeleton" key={key} />)}
+      </div>
+    </div>
+  );
+}
+
+const pickupDeadlineFormat = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  day: 'numeric',
+  month: 'short',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
+function UpcomingPickups({ pickups }) {
+  return (
+    <section className="pf-dashboard-panel pf-dashboard-upcoming" aria-labelledby="dashboard-upcoming">
+      <div className="pf-dashboard-block-heading">
+        <h2 id="dashboard-upcoming" className="pf-dashboard-section-heading">Upcoming pickups</h2>
+        <a className="pf-dashboard-link" href="/admin/bookings">View bookings <span aria-hidden="true">&rarr;</span></a>
+      </div>
+      {pickups.length === 0 ? (
+        <p className="pf-dashboard-pickup-empty">No upcoming pickups.</p>
+      ) : (
+        <ul className="pf-dashboard-pickup-list">
+          {pickups.map((pickup) => (
+            <li key={pickup.id}>
+              <a className="pf-dashboard-pickup-row" href={`/admin/bookings?search=${encodeURIComponent(pickup.booking_code)}`}>
+                <strong>{pickup.booking_code}</strong>
+                <time dateTime={pickup.expires_at}>{pickupDeadlineFormat.format(new Date(pickup.expires_at))} IST</time>
+                <span className="pf-dashboard-chip">
+                  {pickup.status === 'CONFIRMED' ? 'Confirmed' : 'Awaiting collection'}
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 export default function AdminDashboardPage() {
   const [metrics, setMetrics] = useState(null);
+  const latestRequest = useRef(0);
   const [period, setPeriod] = useState('today');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
@@ -30,6 +104,7 @@ export default function AdminDashboardPage() {
   };
 
   const fetchMetrics = useCallback(async (selectedPeriod, fromVal, toVal) => {
+    const requestId = ++latestRequest.current;
     try {
       setLoading(true);
       setError(null);
@@ -41,6 +116,7 @@ export default function AdminDashboardPage() {
       }
 
       const res = await fetch(url);
+      if (requestId !== latestRequest.current) return;
 
       if (res.status === 401) {
         const isSub = isPortalSubdomain('admin');
@@ -54,12 +130,13 @@ export default function AdminDashboardPage() {
         throw new Error(json.error?.message || 'Failed to load dashboard metrics');
       }
 
-      setMetrics(json.data);
+      if (requestId === latestRequest.current) setMetrics(json.data);
     } catch (err) {
+      if (requestId !== latestRequest.current) return;
       console.error('[Dashboard Error]:', err);
       setError(err.message || 'Unable to load dashboard metrics.');
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
   }, []);
 
@@ -77,6 +154,8 @@ export default function AdminDashboardPage() {
       fetchMetrics('custom', customFrom, customTo);
     }
   };
+
+  const formatWeight = (value) => Number(value).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
   const formatCurrency = (val) => {
     const num = Number(val) || 0;
@@ -267,9 +346,9 @@ export default function AdminDashboardPage() {
 
       {/* Error Banner */}
       {error && (
-        <div style={{ background: '#FEF2F2', border: '1px solid #FEE2E2', borderRadius: '10px', padding: '14px 20px', marginBottom: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div role="alert" style={{ background: '#FEF2F2', border: '1px solid #FEE2E2', borderRadius: '10px', padding: '14px 20px', marginBottom: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <span style={{ fontWeight: '700', color: '#DC2626' }}>Unable to load dashboard section: </span>
+            <span style={{ fontWeight: '700', color: '#DC2626' }}>{metrics ? 'Could not refresh. Showing the last loaded numbers. ' : 'Could not load the dashboard. '}</span>
             <span style={{ color: '#DC2626' }}>{error}</span>
           </div>
           <button
@@ -307,886 +386,72 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* Layout-Matched Shimmer Loading Skeleton */}
-      {loading && !metrics && (
-        <div aria-busy="true" aria-label="Loading dashboard metrics" style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
-          {/* Section 1 Skeleton: Live Inventory & Freshness */}
-          <section style={{
-            background: '#FFFFFF',
-            borderRadius: '16px',
-            border: '1px solid #E2E8F0',
-            boxShadow: '0 2px 10px rgba(15, 44, 89, 0.04)',
-            padding: '24px',
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div className="pf-admin-shimmer" style={{ width: '38px', height: '38px', borderRadius: '10px' }} />
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <div className="pf-admin-shimmer" style={{ width: '190px', height: '18px' }} />
-                  <div className="pf-admin-shimmer" style={{ width: '260px', height: '12px' }} />
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                <div className="pf-admin-shimmer" style={{ width: '120px', height: '30px', borderRadius: '8px' }} />
-                <div className="pf-admin-shimmer" style={{ width: '110px', height: '30px', borderRadius: '8px' }} />
-                <div className="pf-admin-shimmer" style={{ width: '105px', height: '30px', borderRadius: '8px' }} />
-              </div>
-            </div>
+      {loading && !metrics && <DashboardSkeleton />}
 
-            <div
-              className="pf-admin-split-grid"
-              style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 340px) 1fr', gap: '20px', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
-            >
-              {/* Blue Hero Card Skeleton */}
-              <div style={{
-                background: 'linear-gradient(135deg, #0F2C59 0%, #1E56A0 100%)',
-                borderRadius: '14px',
-                padding: '24px',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                minHeight: '196px',
-                boxShadow: '0 8px 24px rgba(15, 44, 89, 0.16)',
-                boxSizing: 'border-box',
-              }}>
-                <div>
-                  <div className="pf-admin-shimmer-dark" style={{ width: '130px', height: '12px', marginBottom: '14px' }} />
-                  <div className="pf-admin-shimmer-dark" style={{ width: '110px', height: '38px', marginBottom: '10px' }} />
-                  <div className="pf-admin-shimmer-dark" style={{ width: '180px', height: '13px' }} />
-                </div>
-                <div style={{ marginTop: '24px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                    <div className="pf-admin-shimmer-dark" style={{ width: '90px', height: '11px' }} />
-                    <div className="pf-admin-shimmer-dark" style={{ width: '36px', height: '11px' }} />
-                  </div>
-                  <div className="pf-admin-shimmer-dark" style={{ width: '100%', height: '8px', borderRadius: '4px' }} />
-                </div>
-              </div>
-
-              {/* 4 Status Quadrants Skeleton */}
-              <div
-                className="pf-admin-quad-grid"
-                style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
-              >
-                {[...Array(4)].map((_, i) => (
-                  <div key={i} style={{
-                    background: '#F8FAFC',
-                    border: '1px solid #E2E8F0',
-                    borderRadius: '12px',
-                    padding: '18px 20px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    minHeight: '116px',
-                  }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div className="pf-admin-shimmer" style={{ width: '95px', height: '12px' }} />
-                      <div className="pf-admin-shimmer" style={{ width: '8px', height: '8px', borderRadius: '50%' }} />
-                    </div>
-                    <div className="pf-admin-shimmer" style={{ width: '48px', height: '28px', margin: '10px 0' }} />
-                    <div className="pf-admin-shimmer" style={{ width: '130px', height: '11px' }} />
-                  </div>
-                ))}
-              </div>
-            </div>
-          </section>
-
-          {/* Section 2 Skeleton: Customer Bookings Pipeline */}
-          <section style={{
-            background: '#FFFFFF',
-            borderRadius: '16px',
-            border: '1px solid #E2E8F0',
-            boxShadow: '0 2px 10px rgba(15, 44, 89, 0.04)',
-            padding: '24px',
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '8px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div className="pf-admin-shimmer" style={{ width: '38px', height: '38px', borderRadius: '10px' }} />
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <div className="pf-admin-shimmer" style={{ width: '215px', height: '18px' }} />
-                  <div className="pf-admin-shimmer" style={{ width: '280px', height: '12px' }} />
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <div className="pf-admin-shimmer" style={{ width: '98px', height: '30px', borderRadius: '8px' }} />
-                <div className="pf-admin-shimmer" style={{ width: '115px', height: '30px', borderRadius: '8px' }} />
-              </div>
-            </div>
-
-            <div
-              className="pf-admin-funnel-grid"
-              style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr auto 1fr', gap: '12px', alignItems: 'center' }}
-            >
-              {[0, 1, 2].map((stageIdx) => (
-                <React.Fragment key={stageIdx}>
-                  <div style={{
-                    background: '#F8FAFC',
-                    border: '1px solid #E2E8F0',
-                    borderRadius: '12px',
-                    padding: '18px 20px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '10px',
-                    minHeight: '108px',
-                  }}>
-                    <div className="pf-admin-shimmer" style={{ width: '120px', height: '12px' }} />
-                    <div className="pf-admin-shimmer" style={{ width: '64px', height: '30px' }} />
-                    <div className="pf-admin-shimmer" style={{ width: '150px', height: '11px' }} />
-                  </div>
-                  {stageIdx < 2 && (
-                    <div className="pf-admin-shimmer" style={{ width: '20px', height: '20px', borderRadius: '50%' }} />
-                  )}
-                </React.Fragment>
-              ))}
-            </div>
-          </section>
-
-          {/* Section 3 Skeleton: Financial Console */}
-          <section style={{
-            background: '#FFFFFF',
-            borderRadius: '16px',
-            border: '1px solid #E2E8F0',
-            boxShadow: '0 2px 10px rgba(15, 44, 89, 0.04)',
-            padding: '24px',
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px' }}>
-              <div className="pf-admin-shimmer" style={{ width: '38px', height: '38px', borderRadius: '10px' }} />
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <div className="pf-admin-shimmer" style={{ width: '200px', height: '18px' }} />
-                <div className="pf-admin-shimmer" style={{ width: '240px', height: '12px' }} />
-              </div>
-            </div>
-            <div
-              className="pf-admin-quad-grid"
-              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}
-            >
-              {[...Array(4)].map((_, i) => (
-                <div key={i} style={{
-                  background: '#F8FAFC',
-                  border: '1px solid #E2E8F0',
-                  borderRadius: '12px',
-                  padding: '18px 20px',
-                  minHeight: '104px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                }}>
-                  <div className="pf-admin-shimmer" style={{ width: '110px', height: '12px' }} />
-                  <div className="pf-admin-shimmer" style={{ width: '85px', height: '28px', margin: '10px 0' }} />
-                  <div className="pf-admin-shimmer" style={{ width: '140px', height: '11px' }} />
-                </div>
-              ))}
-            </div>
-          </section>
-        </div>
-      )}
-
-            {metrics && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
-          {/* SECTION 1: INVENTORY & STOCK - Unified Biomass & Freshness Hub */}
-          <section style={{
-            background: '#FFFFFF',
-            borderRadius: '16px',
-            border: '1px solid #E2E8F0',
-            boxShadow: '0 2px 10px rgba(15, 44, 89, 0.04)',
-            padding: '24px',
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div style={{
-                  width: '38px',
-                  height: '38px',
-                  borderRadius: '10px',
-                  background: '#EFF6FF',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#1E56A0',
-                }}>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="3" y="3" width="7" height="7" rx="1.5" />
-                    <rect x="14" y="3" width="7" height="7" rx="1.5" />
-                    <rect x="14" y="14" width="7" height="7" rx="1.5" />
-                    <rect x="3" y="14" width="7" height="7" rx="1.5" />
-                  </svg>
-                </div>
-                <div>
-                  <h2 style={{ fontSize: '18px', fontWeight: '800', color: '#0F2C59', margin: 0 }}>
-                    Live Inventory &amp; Freshness
-                  </h2>
-                  <span style={{ fontSize: '12px', color: '#64748B' }}>Biomass reserves, catalog listing health, and quality alerts</span>
-                </div>
-              </div>
-
-              {/* Biomass Breakdown Badges */}
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                <div style={{ background: '#F8FAFC', border: '1px solid #CBD5E1', borderRadius: '8px', padding: '6px 14px', fontSize: '12px' }}>
-                  <span style={{ color: '#64748B' }}>Total Biomass: </span>
-                  <strong style={{ color: '#0F2C59', fontWeight: '800' }}>{metrics.inventory.total_physical_kg} kg</strong>
-                </div>
-                <div style={{ background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: '8px', padding: '6px 14px', fontSize: '12px' }}>
-                  <span style={{ color: '#065F46' }}>Available: </span>
-                  <strong style={{ color: '#047857', fontWeight: '800' }}>{metrics.inventory.total_available_kg} kg</strong>
-                </div>
-                <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '8px', padding: '6px 14px', fontSize: '12px' }}>
-                  <span style={{ color: '#92400E' }}>Reserved: </span>
-                  <strong style={{ color: '#B45309', fontWeight: '800' }}>{metrics.inventory.total_reserved_kg} kg</strong>
-                </div>
-              </div>
-            </div>
-
-            {/* Content Hub: Left Coverage Hero + Right Status Matrix */}
-            <div
-              className="pf-admin-split-grid"
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'minmax(280px, 340px) 1fr',
-                gap: '20px',
-                width: '100%',
-                minWidth: 0,
-                boxSizing: 'border-box',
-              }}
-            >
-              {/* Left Hero Card */}
-              <div style={{
-                background: 'linear-gradient(135deg, #0F2C59 0%, #1E56A0 100%)',
-                borderRadius: '14px',
-                padding: '24px',
-                color: '#FFFFFF',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                boxShadow: '0 8px 24px rgba(15, 44, 89, 0.16)',
-                width: '100%',
-                minWidth: 0,
-                boxSizing: 'border-box',
-              }}>
-                <div>
-                  <span style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'rgba(255, 255, 255, 0.7)', fontWeight: '700' }}>
-                    Active Catalog Ratio
-                  </span>
-                  <div style={{ fontSize: '40px', fontWeight: '900', margin: '10px 0 2px', letterSpacing: '-0.03em', lineHeight: 1 }}>
-                    {metrics.inventory.available_fish} <span style={{ fontSize: '20px', fontWeight: '500', color: 'rgba(255, 255, 255, 0.6)' }}>/ {metrics.inventory.total_fish}</span>
-                  </div>
-                  <div style={{ fontSize: '13px', color: '#93C5FD', fontWeight: '600', marginTop: '6px' }}>
-                    Varieties Listed &amp; Live for Booking
-                  </div>
-                </div>
-
-                <div style={{ marginTop: '24px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: 'rgba(255, 255, 255, 0.8)', marginBottom: '8px', fontWeight: '600' }}>
-                    <span>Live Availability</span>
-                    <span>{metrics.inventory.total_fish > 0 ? Math.round((metrics.inventory.available_fish / metrics.inventory.total_fish) * 100) : 0}%</span>
-                  </div>
-                  <div style={{ width: '100%', height: '8px', background: 'rgba(255, 255, 255, 0.2)', borderRadius: '4px', overflow: 'hidden' }}>
-                    <div style={{
-                      width: `${metrics.inventory.total_fish > 0 ? (metrics.inventory.available_fish / metrics.inventory.total_fish) * 100 : 0}%`,
-                      height: '100%',
-                      background: '#38BDF8',
-                      borderRadius: '4px',
-                      transition: 'width 0.4s ease',
-                    }} />
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Status Matrix: 4 Sleek Status Quadrants */}
-              <div
-                className="pf-admin-quad-grid"
-                style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
-              >
-                {/* Tile 1: Unavailable */}
-                <div style={{
-                  background: '#F8FAFC',
-                  border: '1px solid #E2E8F0',
-                  borderRadius: '12px',
-                  padding: '18px 20px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  transition: 'all 0.15s ease',
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: '12px', color: '#64748B', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Unavailable</span>
-                    <span style={{
-                      width: '8px',
-                      height: '8px',
-                      borderRadius: '50%',
-                      background: metrics.inventory.unavailable_fish > 0 ? '#EF4444' : '#10B981',
-                    }} />
-                  </div>
-                  <div style={{ fontSize: '28px', fontWeight: '800', color: metrics.inventory.unavailable_fish > 0 ? '#DC2626' : '#0F2C59', margin: '8px 0 2px' }}>
-                    {metrics.inventory.unavailable_fish}
-                  </div>
-                  <div style={{ fontSize: '11px', color: '#64748B' }}>
-                    Hidden from public app
-                  </div>
-                </div>
-
-                {/* Tile 2: Low Stock */}
-                <div style={{
-                  background: '#F8FAFC',
-                  border: '1px solid #E2E8F0',
-                  borderRadius: '12px',
-                  padding: '18px 20px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  transition: 'all 0.15s ease',
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: '12px', color: '#64748B', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Low Stock (&lt;10kg)</span>
-                    <span style={{
-                      width: '8px',
-                      height: '8px',
-                      borderRadius: '50%',
-                      background: metrics.inventory.low_stock > 0 ? '#F59E0B' : '#10B981',
-                    }} />
-                  </div>
-                  <div style={{ fontSize: '28px', fontWeight: '800', color: metrics.inventory.low_stock > 0 ? '#D97706' : '#0F2C59', margin: '8px 0 2px' }}>
-                    {metrics.inventory.low_stock}
-                  </div>
-                  <div style={{ fontSize: '11px', color: '#64748B' }}>
-                    {metrics.inventory.low_stock > 0 ? 'Requires replenishment' : 'All species adequately stocked'}
-                  </div>
-                </div>
-
-                {/* Tile 3: Aging Fish */}
-                <div style={{
-                  background: '#F8FAFC',
-                  border: '1px solid #E2E8F0',
-                  borderRadius: '12px',
-                  padding: '18px 20px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  transition: 'all 0.15s ease',
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: '12px', color: '#64748B', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Aging Batch (Grey)</span>
-                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#64748B' }} />
-                  </div>
-                  <div style={{ fontSize: '28px', fontWeight: '800', color: '#475569', margin: '8px 0 2px' }}>
-                    {metrics.inventory.aging_fish}
-                  </div>
-                  <div style={{ fontSize: '11px', color: '#64748B' }}>
-                    Approaching freshness cutoff
-                  </div>
-                </div>
-
-                {/* Tile 4: Expired Fish */}
-                <div style={{
-                  background: '#F8FAFC',
-                  border: '1px solid #E2E8F0',
-                  borderRadius: '12px',
-                  padding: '18px 20px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  transition: 'all 0.15s ease',
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: '12px', color: '#64748B', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Expired Batch (Red)</span>
-                    <span style={{
-                      width: '8px',
-                      height: '8px',
-                      borderRadius: '50%',
-                      background: metrics.inventory.expired_fish > 0 ? '#EF4444' : '#10B981',
-                    }} />
-                  </div>
-                  <div style={{ fontSize: '28px', fontWeight: '800', color: metrics.inventory.expired_fish > 0 ? '#DC2626' : '#16A34A', margin: '8px 0 2px' }}>
-                    {metrics.inventory.expired_fish}
-                  </div>
-                  <div style={{ fontSize: '11px', color: metrics.inventory.expired_fish > 0 ? '#DC2626' : '#16A34A', fontWeight: '600' }}>
-                    {metrics.inventory.expired_fish > 0 ? 'Action required: Remove stock' : 'Optimal freshness preserved'}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* SECTION 2: BOOKINGS PIPELINE - Connected Funnel Pipeline */}
-          <section style={{
-            background: '#FFFFFF',
-            borderRadius: '16px',
-            border: '1px solid #E2E8F0',
-            boxShadow: '0 2px 10px rgba(15, 44, 89, 0.04)',
-            padding: '24px',
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '8px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div style={{
-                  width: '38px',
-                  height: '38px',
-                  borderRadius: '10px',
-                  background: '#EFF6FF',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#1E56A0',
-                }}>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
-                  </svg>
-                </div>
-                <div>
-                  <h2 style={{ fontSize: '18px', fontWeight: '800', color: '#0F2C59', margin: 0 }}>
-                    Customer Bookings Pipeline
-                  </h2>
-                  <span style={{ fontSize: '12px', color: '#64748B' }}>Real-time order reservation, preparation, and collection flow</span>
-                </div>
-              </div>
-
-              {/* Exception Counters in Header */}
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <div style={{ background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '8px', padding: '6px 12px', fontSize: '12px' }}>
-                  <span style={{ color: '#991B1B' }}>Cancelled: </span>
-                  <strong style={{ color: '#DC2626' }}>{metrics.bookings.cancelled}</strong>
-                </div>
-                <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '8px', padding: '6px 12px', fontSize: '12px' }}>
-                  <span style={{ color: '#92400E' }}>Expired (48h): </span>
-                  <strong style={{ color: '#B45309' }}>{metrics.bookings.expired}</strong>
-                </div>
-              </div>
-            </div>
-
-            {/* Connected Funnel Stages */}
-            <div
-              className="pf-admin-funnel-grid"
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr auto 1fr auto 1fr',
-                alignItems: 'center',
-                gap: '12px',
-              }}
-            >
-              {/* Stage 1: Received */}
-              <div style={{
-                background: '#F8FAFC',
-                border: '1px solid #E2E8F0',
-                borderRadius: '12px',
-                padding: '20px',
-                textAlign: 'center',
-              }}>
-                <span style={{ fontSize: '11px', fontWeight: '700', color: '#1E56A0', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Stage 1: Placed
-                </span>
-                <div style={{ fontSize: '32px', fontWeight: '900', color: '#0F2C59', margin: '8px 0 4px' }}>
-                  {metrics.bookings.period_bookings}
-                </div>
-                <div style={{ fontSize: '12px', color: '#64748B' }}>
-                  Total Period Orders
-                </div>
-              </div>
-
-              {/* Connector Chevron */}
-              <div style={{ color: '#CBD5E1', display: 'flex', justifyContent: 'center' }}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="9 18 15 12 9 6"/>
-                </svg>
-              </div>
-
-              {/* Stage 2: Pending Collection */}
-              <div style={{
-                background: '#FFFBEB',
-                border: '1px solid #FDE68A',
-                borderRadius: '12px',
-                padding: '20px',
-                textAlign: 'center',
-              }}>
-                <span style={{ fontSize: '11px', fontWeight: '700', color: '#B45309', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Stage 2: Store Pickup
-                </span>
-                <div style={{ fontSize: '32px', fontWeight: '900', color: '#92400E', margin: '8px 0 4px' }}>
-                  {metrics.bookings.pending_collection}
-                </div>
-                <div style={{ fontSize: '12px', color: '#B45309' }}>
-                  Awaiting Collection
-                </div>
-              </div>
-
-              {/* Connector Chevron */}
-              <div style={{ color: '#CBD5E1', display: 'flex', justifyContent: 'center' }}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="9 18 15 12 9 6"/>
-                </svg>
-              </div>
-
-              {/* Stage 3: Completed */}
-              <div style={{
-                background: '#ECFDF5',
-                border: '1px solid #A7F3D0',
-                borderRadius: '12px',
-                padding: '20px',
-                textAlign: 'center',
-              }}>
-                <span style={{ fontSize: '11px', fontWeight: '700', color: '#047857', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Stage 3: Completed
-                </span>
-                <div style={{ fontSize: '32px', fontWeight: '900', color: '#065F46', margin: '8px 0 4px' }}>
-                  {metrics.bookings.completed}
-                </div>
-                <div style={{ fontSize: '12px', color: '#047857' }}>
-                  Fulfilled &amp; Collected
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* SECTION 3: COMMERCIAL & TRANSACTIONS - Financial Console */}
-          <section style={{
-            background: '#FFFFFF',
-            borderRadius: '16px',
-            border: '1px solid #E2E8F0',
-            boxShadow: '0 2px 10px rgba(15, 44, 89, 0.04)',
-            padding: '24px',
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div style={{
-                  width: '38px',
-                  height: '38px',
-                  borderRadius: '10px',
-                  background: '#EFF6FF',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#1E56A0',
-                }}>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="2" y="5" width="20" height="14" rx="2" />
-                    <line x1="2" y1="10" x2="22" y2="10" />
-                  </svg>
-                </div>
-                <div>
-                  <h2 style={{ fontSize: '18px', fontWeight: '800', color: '#0F2C59', margin: 0 }}>
-                    Transactions &amp; Commercial Sales
-                  </h2>
-                  <span style={{ fontSize: '12px', color: '#64748B' }}>Revenue collection, billing reconciliations, and payment channels</span>
-                </div>
-              </div>
-
-              {/* Payment Method Badges */}
-              <div style={{ display: 'flex', gap: '8px', fontSize: '12px', flexWrap: 'wrap' }}>
-                {metrics.transactions.payment_methods.map((pm) => (
-                  <span key={pm.payment_method} style={{ background: '#F8FAFC', padding: '6px 12px', borderRadius: '8px', border: '1px solid #CBD5E1', color: '#334155', fontWeight: '600' }}>
-                    <span style={{ color: '#1E56A0', fontWeight: '800' }}>{pm.payment_method}</span>: {pm.count} ({formatCurrency(pm.total_amount)})
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            {/* Split Commercial Layout: Left Revenue Summary + Right Transaction Performance */}
-            <div
-              className="pf-admin-split-grid"
-              style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 340px) 1fr', gap: '20px', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
-            >
-              {/* Left Revenue Card */}
-              <div style={{
-                background: '#F8FAFC',
-                border: '1px solid #CBD5E1',
-                borderRadius: '14px',
-                padding: '24px',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-              }}>
-                <div>
-                  <span style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.06em', color: '#64748B', fontWeight: '700' }}>
-                    Net Collected Revenue
-                  </span>
-                  <div style={{ fontSize: '32px', fontWeight: '900', color: '#0F2C59', margin: '8px 0 4px', letterSpacing: '-0.02em' }}>
-                    {formatCurrency(metrics.transactions.final_paid_amount)}
-                  </div>
-                  <span style={{ fontSize: '12px', color: '#16A34A', fontWeight: '700' }}>
-                    Direct Cash + UPI Settlements
-                  </span>
-                </div>
-
-                <div style={{ marginTop: '20px', borderTop: '1px solid #E2E8F0', paddingTop: '14px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: '#64748B' }}>Gross Bill Value:</span>
-                    <strong style={{ color: '#0F2C59' }}>{formatCurrency(metrics.transactions.total_bill_value)}</strong>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: '#64748B' }}>Wallet Credit Used:</span>
-                    <strong style={{ color: '#1E56A0' }}>{formatCurrency(metrics.transactions.sub_credit_used)}</strong>
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Performance Stats: 3 Broad Metric Tiles */}
-              <div
-                className="pf-admin-trio-grid"
-                style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px' }}
-              >
-                <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '20px' }}>
-                  <div style={{ fontSize: '12px', color: '#64748B', fontWeight: '700', textTransform: 'uppercase' }}>Volume</div>
-                  <div style={{ fontSize: '32px', fontWeight: '900', color: '#0F2C59', margin: '8px 0 4px' }}>
-                    {metrics.transactions.total_transactions}
-                  </div>
-                  <span style={{ fontSize: '12px', color: '#64748B' }}>Total Transactions</span>
-                </div>
-
-                <div style={{ background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: '12px', padding: '20px' }}>
-                  <div style={{ fontSize: '12px', color: '#047857', fontWeight: '700', textTransform: 'uppercase' }}>Successful</div>
-                  <div style={{ fontSize: '32px', fontWeight: '900', color: '#065F46', margin: '8px 0 4px' }}>
-                    {metrics.transactions.successful}
-                  </div>
-                  <span style={{ fontSize: '12px', color: '#047857' }}>Settled / Finalized</span>
-                </div>
-
-                <div style={{ background: metrics.transactions.failed > 0 ? '#FEF2F2' : '#F8FAFC', border: metrics.transactions.failed > 0 ? '1px solid #FECACA' : '1px solid #E2E8F0', borderRadius: '12px', padding: '20px' }}>
-                  <div style={{ fontSize: '12px', color: metrics.transactions.failed > 0 ? '#DC2626' : '#64748B', fontWeight: '700', textTransform: 'uppercase' }}>Failed / Aborted</div>
-                  <div style={{ fontSize: '32px', fontWeight: '900', color: metrics.transactions.failed > 0 ? '#DC2626' : '#0F2C59', margin: '8px 0 4px' }}>
-                    {metrics.transactions.failed}
-                  </div>
-                  <span style={{ fontSize: '12px', color: metrics.transactions.failed > 0 ? '#DC2626' : '#64748B' }}>
-                    {metrics.transactions.failed > 0 ? 'Exceptions recorded' : 'Zero failures'}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* SECTION 4: SUBSCRIPTIONS & TRUCK LOGISTICS */}
-          <div
-            className="pf-admin-twin-grid"
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '20px', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
-          >
-            {/* Subscriptions Integrated Console */}
-            <div style={{ background: '#FFFFFF', padding: '24px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.04)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-                <h3 style={{ fontSize: '16px', fontWeight: '800', color: '#0F2C59', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1E56A0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
-                    <path d="M13 5v2M13 17v2M13 11v2" />
-                  </svg>
-                  <span>Subscription Accounts</span>
-                </h3>
-                <a href="/admin/subscriptions" style={{ fontSize: '12px', fontWeight: '700', color: '#1E56A0', textDecoration: 'none' }}>
-                  Manage Plans →
+      {metrics && (
+        <div className="pf-dashboard-overview">
+          <section aria-labelledby="dashboard-needs-attention">
+            <div className="pf-dashboard-block-heading">
+              <h2 id="dashboard-needs-attention" className="pf-dashboard-section-heading">Needs attention</h2>
+              {metrics.truck.status === 'LIVE' && (
+                <a className="pf-dashboard-chip pf-dashboard-chip-live" href="/admin/journeys">
+                  <span aria-hidden="true" /> Truck live · View tracking
                 </a>
-              </div>
-
-              {/* Top Membership Banner */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px', background: '#F8FAFC', borderRadius: '12px', border: '1px solid #E2E8F0', marginBottom: '14px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: '#E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0F2C59" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-                      <circle cx="12" cy="7" r="4" />
-                    </svg>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '20px', fontWeight: '900', color: '#0F2C59' }}>{metrics.subscriptions.active_subscriptions}</div>
-                    <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '600', textTransform: 'uppercase' }}>Active Members</div>
-                  </div>
-                </div>
-
-                <div style={{ textAlign: 'right' }}>
-                  <span style={{
-                    display: 'inline-block',
-                    padding: '4px 10px',
-                    borderRadius: '20px',
-                    fontSize: '11px',
-                    fontWeight: '700',
-                    background: metrics.subscriptions.expiring_soon > 0 ? '#FEF2F2' : '#F1F5F9',
-                    color: metrics.subscriptions.expiring_soon > 0 ? '#DC2626' : '#64748B',
-                    border: metrics.subscriptions.expiring_soon > 0 ? '1px solid #FECACA' : '1px solid #E2E8F0'
-                  }}>
-                    {metrics.subscriptions.expiring_soon > 0 ? `${metrics.subscriptions.expiring_soon} Expiring Soon` : '0 Expiring (7d)'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Two Financial Pillars */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div style={{ background: '#F0F9FF', border: '1px solid #BAE6FD', borderRadius: '12px', padding: '16px' }}>
-                  <div style={{ fontSize: '11px', color: '#0369A1', fontWeight: '700', textTransform: 'uppercase' }}>Outstanding Credit</div>
-                  <div style={{ fontSize: '20px', fontWeight: '900', color: '#0C4A6E', margin: '4px 0 2px' }}>
-                    {formatCurrency(metrics.subscriptions.outstanding_credit)}
-                  </div>
-                  <div style={{ fontSize: '11px', color: '#0284C7' }}>Member wallet balance</div>
-                </div>
-
-                <div style={{ background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: '12px', padding: '16px' }}>
-                  <div style={{ fontSize: '11px', color: '#047857', fontWeight: '700', textTransform: 'uppercase' }}>Plan Sales Revenue</div>
-                  <div style={{ fontSize: '20px', fontWeight: '900', color: '#065F46', margin: '4px 0 2px' }}>
-                    {formatCurrency(metrics.subscriptions.subscription_sales)}
-                  </div>
-                  <div style={{ fontSize: '11px', color: '#059669' }}>Total tier purchases</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Truck Card */}
-            <div style={{ background: '#FFFFFF', padding: '24px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.04)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                <h3 style={{ fontSize: '16px', fontWeight: '800', color: '#0F2C59', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1E56A0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="1" y="3" width="15" height="13" />
-                    <polygon points="16 8 20 8 23 11 23 16 16 8" />
-                    <circle cx="5.5" cy="18.5" r="2.5" />
-                    <circle cx="18.5" cy="18.5" r="2.5" />
-                  </svg>
-                  <span>Logistics &amp; Live Truck</span>
-                </h3>
-                <StatusBadge status={metrics.truck.status === 'LIVE' ? 'ACTIVE' : metrics.truck.status} label={metrics.truck.status} />
-              </div>
-              {metrics.truck.status !== 'IDLE' && metrics.truck.truck_number ? (
-                <div style={{ fontSize: '13px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: '#64748B' }}>Truck / Driver:</span>
-                    <span style={{ fontWeight: '700', color: '#0F2C59' }}>{metrics.truck.truck_number} ({metrics.truck.driver_name})</span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ color: '#64748B' }}>Customer Tracking:</span>
-                    <StatusBadge
-                      status={metrics.truck.published_to_customer ? 'ACTIVE' : 'EXPIRED'}
-                      label={metrics.truck.published_to_customer ? 'Published Live' : 'Internal Only'}
-                      size="sm"
-                    />
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: '#64748B' }}>Destination:</span>
-                    <span style={{ color: '#0F2C59' }}>{metrics.truck.destination?.name || 'Store Destination'}</span>
-                  </div>
-                  {metrics.truck.latest_position && (
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ color: '#64748B' }}>Latest Telemetry:</span>
-                      <span style={{ color: '#0F2C59' }}>
-                        {metrics.truck.latest_position.speed} km/h (Ping: {new Date(metrics.truck.latest_position.last_ping_at).toLocaleTimeString()})
-                      </span>
-                    </div>
-                  )}
-                  <div style={{ marginTop: '8px' }}>
-                    <a href="/admin/journeys" style={{ color: '#1E56A0', textDecoration: 'none', fontSize: '13px', fontWeight: '700' }}>
-                      View Live Map &amp; Telemetry →
-                    </a>
-                  </div>
-                </div>
-              ) : (
-                <div style={{ padding: '24px 0', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
-                  No active delivery journey in progress.
-                  <div style={{ marginTop: '10px' }}>
-                    <a href="/admin/journeys" style={{ color: '#1E56A0', textDecoration: 'none', fontWeight: '700' }}>
-                      Create / Dispatch Journey →
-                    </a>
-                  </div>
-                </div>
               )}
             </div>
-          </div>
-
-          {/* SECTION 5: FRESHNESS ALERTS & WORKER SUMMARY */}
-          <div
-            className="pf-admin-twin-grid"
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '20px', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
-          >
-            {/* Freshness Alerts Card */}
-            <div style={{ background: '#FFFFFF', padding: '24px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.04)' }}>
-              <h3 style={{ fontSize: '16px', fontWeight: '800', color: '#0F2C59', margin: '0 0 16px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#D97706" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-                  <line x1="12" y1="9" x2="12" y2="13" />
-                  <line x1="12" y1="17" x2="12.01" y2="17" />
-                </svg>
-                <span>Freshness State Alerts</span>
-              </h3>
-              {metrics.freshness_alerts.length === 0 ? (
-                <div style={{ padding: '24px 0', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
-                  No operational alerts. All listed fish are within fresh parameters.
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '220px', overflowY: 'auto' }}>
-                  {metrics.freshness_alerts.map((alert) => (
-                    <div
-                      key={alert.id}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        background: '#F8FAFC',
-                        padding: '10px 14px',
-                        borderRadius: '8px',
-                        border: '1px solid #E2E8F0',
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontSize: '13px', fontWeight: '700', color: '#0F2C59' }}>{alert.name}</div>
-                        <div style={{ fontSize: '12px', color: '#64748B' }}>₹{alert.unit_price}/kg</div>
-                      </div>
-                      <StatusBadge
-                        status={alert.freshness_state === 'RED' ? 'CRITICAL' : alert.freshness_state === 'YELLOW' ? 'WARNING' : alert.freshness_state === 'GREY' ? 'EXPIRED' : 'FRESH'}
-                        label={alert.freshness_state}
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
+            <div className="pf-dashboard-trio">
+              <ActionCard title="Pickups due today" count={metrics.operations?.pickups_due_today}
+                detail="Due by end of day (IST)" tone="blue" href={`/admin/bookings?status=${PICKUPS_DUE}`} />
+              <ActionCard title="Order alerts" count={metrics.operations?.order_alerts}
+                detail={metrics.operations?.order_alerts == null ? 'Open the alerts page to check' :
+                  metrics.operations?.urgent_order_alerts > 0 ? `${metrics.operations.urgent_order_alerts} urgent` :
+                    'Review operational exceptions'}
+                tone={metrics.operations?.urgent_order_alerts > 0 ? 'red' : 'amber'} href="/admin/exceptions" />
+              <ActionCard title="Low stock" count={metrics.inventory.low_stock}
+                detail={`Varieties with under ${LOW_STOCK_KG} kg available`} tone="amber" href="/admin/fish?stock=low" />
             </div>
+          </section>
 
-            {/* Worker Summary Integrated Module */}
-            <div style={{ background: '#FFFFFF', padding: '24px', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.04)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-                <h3 style={{ fontSize: '16px', fontWeight: '800', color: '#0F2C59', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1E56A0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                    <circle cx="9" cy="7" r="4" />
-                    <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-                    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                  </svg>
-                  <span>Active Store Workers</span>
-                </h3>
-                <a href="/admin/staff" style={{ fontSize: '12px', fontWeight: '700', color: '#1E56A0', textDecoration: 'none' }}>
-                  View Staff →
-                </a>
+          <div className="pf-dashboard-panels">
+            <section className="pf-dashboard-panel" aria-labelledby="dashboard-stock">
+              <div className="pf-dashboard-block-heading">
+                <h2 id="dashboard-stock" className="pf-dashboard-section-heading">Current stock</h2>
+                <a className="pf-dashboard-link" href="/admin/fish">View inventory <span aria-hidden="true">&rarr;</span></a>
               </div>
-
-              {/* Workers Live Status Card */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px', background: '#F8FAFC', borderRadius: '12px', border: '1px solid #E2E8F0', marginBottom: '14px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: '#DCFCE7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#16A34A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                      <circle cx="9" cy="7" r="4" />
-                      <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-                      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                    </svg>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '20px', fontWeight: '900', color: '#0F2C59' }}>{metrics.workers.active_workers}</div>
-                    <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '600', textTransform: 'uppercase' }}>Active Staff On Duty</div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: '#ECFDF5', border: '1px solid #A7F3D0', padding: '4px 10px', borderRadius: '20px' }}>
-                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#10B981' }} />
-                  <span style={{ fontSize: '11px', fontWeight: '700', color: '#065F46' }}>Store Operational</span>
-                </div>
+              <dl className="pf-dashboard-metrics">
+                <Metric label="Available" value={formatWeight(metrics.inventory.total_available_kg)} unit="kg" />
+                <Metric label="Reserved" value={formatWeight(metrics.inventory.total_reserved_kg)} unit="kg" />
+              </dl>
+              <div className="pf-dashboard-chips">
+                <span className="pf-dashboard-chip">
+                  {metrics.inventory.available_fish}/{metrics.inventory.total_fish} varieties listed in store
+                </span>
+                {metrics.inventory.aging_fish > 0 && (
+                  <span className="pf-dashboard-chip pf-dashboard-chip-amber">{metrics.inventory.aging_fish} nearing expiry</span>
+                )}
+                {metrics.inventory.expired_fish > 0 && (
+                  <span className="pf-dashboard-chip pf-dashboard-chip-red">{metrics.inventory.expired_fish} marked expired</span>
+                )}
               </div>
+            </section>
 
-              {/* Operations Handled Stats */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '16px' }}>
-                  <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '700', textTransform: 'uppercase' }}>Orders Handled</div>
-                  <div style={{ fontSize: '22px', fontWeight: '900', color: '#0F2C59', margin: '4px 0 2px' }}>
-                    {metrics.workers.orders_handled}
-                  </div>
-                  <div style={{ fontSize: '11px', color: '#64748B' }}>POS / Counter Bills</div>
-                </div>
-
-                <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '16px' }}>
-                  <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '700', textTransform: 'uppercase' }}>Bookings Done</div>
-                  <div style={{ fontSize: '22px', fontWeight: '900', color: '#0F2C59', margin: '4px 0 2px' }}>
-                    {metrics.workers.completed_bookings}
-                  </div>
-                  <div style={{ fontSize: '11px', color: '#64748B' }}>Pickups Completed</div>
-                </div>
+            <section className="pf-dashboard-panel" aria-labelledby="dashboard-sales">
+              <div className="pf-dashboard-block-heading">
+                <h2 id="dashboard-sales" className="pf-dashboard-section-heading">Bookings &amp; sales</h2>
+                <span className="pf-dashboard-chip">{PERIOD_LABELS[metrics.dateRange?.period] || 'Selected period'}</span>
               </div>
-            </div>
+              <dl className="pf-dashboard-metrics">
+                <Metric label="Bookings placed" value={metrics.bookings.period_bookings} />
+                <Metric label="Pickups completed" value={metrics.workers.completed_bookings} />
+                <Metric label="Amount collected" value={formatCurrency(metrics.transactions.final_paid_amount)} />
+              </dl>
+              <div className="pf-dashboard-chips">
+                <a className="pf-dashboard-link" href="/admin/bookings">View bookings <span aria-hidden="true">&rarr;</span></a>
+                <a className="pf-dashboard-link" href="/admin/transactions">View transactions <span aria-hidden="true">&rarr;</span></a>
+              </div>
+            </section>
           </div>
+          <UpcomingPickups pickups={metrics.operations?.upcoming_pickups ?? []} />
         </div>
       )}
     </div>

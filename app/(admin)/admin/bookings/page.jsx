@@ -11,6 +11,8 @@
 import React, { useState, useEffect, useCallback, useTransition } from 'react';
 import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
+import { PICKUPS_DUE } from '@/lib/admin-operations';
+
 const STATUS_CONFIG = {
   CREATED: { label: 'Created', bg: '#F1F5F9', text: '#64748B', border: '#E2E8F0' },
   CONFIRMED: { label: 'Confirmed', bg: '#EFF6FF', text: '#1E56A0', border: '#BFDBFE' },
@@ -27,6 +29,7 @@ export default function AdminBookingsPage() {
     created: 0,
     confirmed: 0,
     pendingCollection: 0,
+    pickupsDue: 0,
     completed: 0,
     cancelled: 0,
     expired: 0,
@@ -45,6 +48,7 @@ export default function AdminBookingsPage() {
   // Filters state
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [filtersReady, setFiltersReady] = useState(false);
   const [sourceFilter, setSourceFilter] = useState('ALL');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -65,6 +69,14 @@ export default function AdminBookingsPage() {
 
   // Debounced search query to prevent typing lag
   const [debouncedSearch, setDebouncedSearch] = useState(search);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('status') === PICKUPS_DUE) setStatusFilter(PICKUPS_DUE);
+    const initialSearch = (params.get('search') || '').slice(0, 100);
+    setSearch(initialSearch);
+    setDebouncedSearch(initialSearch);
+    setFiltersReady(true);
+  }, []);
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(search);
@@ -87,8 +99,8 @@ export default function AdminBookingsPage() {
         if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
         if (statusFilter && statusFilter !== 'ALL') params.set('status', statusFilter);
         if (sourceFilter && sourceFilter !== 'ALL') params.set('source', sourceFilter);
-        if (dateFrom) params.set('dateFrom', dateFrom);
-        if (dateTo) params.set('dateTo', dateTo);
+        if (statusFilter !== PICKUPS_DUE && dateFrom) params.set('dateFrom', dateFrom);
+        if (statusFilter !== PICKUPS_DUE && dateTo) params.set('dateTo', dateTo);
 
         const res = await fetch(`/api/v1/admin/bookings?${params.toString()}`);
         const data = await res.json();
@@ -109,12 +121,13 @@ export default function AdminBookingsPage() {
     [pagination.page, pagination.limit, debouncedSearch, statusFilter, sourceFilter, dateFrom, dateTo]
   );
 
-  // Immediate fetch on filter clicks or debounced search update
+  // Wait for the link's initial filter before sending the first request.
   useEffect(() => {
+    if (!filtersReady) return;
     startTransition(() => {
       fetchBookings(1);
     });
-  }, [debouncedSearch, statusFilter, sourceFilter, dateFrom, dateTo]);
+  }, [filtersReady, debouncedSearch, statusFilter, sourceFilter, dateFrom, dateTo]);
 
   // Fetch Booking Detail
   const openDetail = async (id) => {
@@ -306,7 +319,13 @@ export default function AdminBookingsPage() {
         </div>
       )}
 
-      {/* Status Pipeline Ribbon */}
+      {statusFilter === PICKUPS_DUE && (
+        <p className="pf-admin-queue-note">
+          Bookings with pickup deadlines today (IST), nearest deadline first. Demo and expired bookings are excluded.
+        </p>
+      )}
+
+      {/* Booking status shortcuts */}
       <div
         style={{
           background: '#F8FAFC',
@@ -345,8 +364,19 @@ export default function AdminBookingsPage() {
             shadow: '0 4px 14px rgba(30, 86, 160, 0.16)',
           },
           {
+            key: PICKUPS_DUE,
+            label: 'Pickups Due Today',
+            count: counts.pickupsDue || 0,
+            dotColor: '#D97706',
+            activeBg: '#FEF3C7',
+            activeBorder: '#D97706',
+            activeText: '#92400E',
+            activeLabel: '#78350F',
+            shadow: '0 4px 14px rgba(15, 44, 89, 0.18)',
+          },
+          {
             key: 'PENDING_COLLECTION',
-            label: 'Awaiting Pickup',
+            label: 'Pending Collection',
             count: counts.pendingCollection || 0,
             dotColor: '#D97706',
             activeBg: '#FEF3C7',
@@ -527,6 +557,7 @@ export default function AdminBookingsPage() {
             onChange={(val) => setStatusFilter(val)}
             options={[
               { value: 'ALL', label: 'All Statuses' },
+              { value: PICKUPS_DUE, label: 'Pickups Due Today' },
               { value: 'CREATED', label: 'Created' },
               { value: 'CONFIRMED', label: 'Confirmed' },
               { value: 'PENDING_COLLECTION', label: 'Pending Collection' },
@@ -553,8 +584,8 @@ export default function AdminBookingsPage() {
           />
         </div>
 
-        {/* Modern Date Range Box */}
-        <div
+        {/* Booking creation dates don't apply to the deadline-based queue. */}
+        {statusFilter !== PICKUPS_DUE && <div
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -605,7 +636,7 @@ export default function AdminBookingsPage() {
               outline: 'none',
             }}
           />
-        </div>
+        </div>}
 
         {hasActiveFilters && (
           <button
