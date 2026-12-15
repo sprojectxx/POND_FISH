@@ -29,6 +29,9 @@ export default function Hero() {
       {/* Content Container (Layered above the background and gradient) */}
       <div className="pf-hero-content-wrap">
         <div className="pf-hero-copy">
+          <p className="pf-hero-wordmark">
+            <span className="pf-logo-pond">Pond</span><span className="pf-logo-fish">Fish</span>
+          </p>
           <h1 className="pf-hero-title">
             Fresh <span className="pf-cyan">&amp;</span>
             <span className="pf-block-cyan">Live Fish</span>
