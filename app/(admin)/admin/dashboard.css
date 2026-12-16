@@ -1,0 +1,73 @@
+
+/* Visual treatment limited to the executive dashboard. */
+.pf-dashboard-command { --command-ink:#103052; --command-muted:#48627b; --command-line:#d7e3ef; gap:18px; }
+.pf-dashboard-command .pf-dashboard-hero {
+  isolation:isolate; position:relative; overflow:hidden; padding:clamp(15px,2.5vw,27px);
+  border:1px solid #1b4568; border-radius:19px;
+  background:radial-gradient(ellipse at 95% 8%,#20768b 0%,transparent 49%),linear-gradient(116deg,#10284e 7%,#153f63 66%,#155267 100%);
+  box-shadow:0 12px 26px #18385726;
+}
+.pf-dashboard-command .pf-dashboard-hero-content { position:relative; }
+.pf-dashboard-command .pf-dashboard-hero-copy { margin-bottom:17px; }
+.pf-dashboard-command .pf-dashboard-kicker { color:#c5f3ed; display:inline-flex; align-items:center; gap:7px; text-transform:uppercase; letter-spacing:.14em; font-weight:800; font-size:10px; }
+.pf-dashboard-command .pf-dashboard-kicker::before { content:''; width:7px; height:7px; border:1px solid #a8e9dd; border-radius:50%; }
+.pf-dashboard-command .pf-dashboard-hero-title { color:#fff; font-size:clamp(22px,3.1vw,37px); line-height:1.12; letter-spacing:-.04em; margin:6px 0 5px; }
+.pf-dashboard-command .pf-dashboard-hero-copy p { color:#e3eefb; font-size:13px; margin:0; }
+.pf-dashboard-command .pf-dashboard-hero .pf-dashboard-section-heading { color:#edf6ff; font-size:12px; text-transform:uppercase; letter-spacing:.08em; }
+.pf-dashboard-command .pf-dashboard-hero .pf-dashboard-trio { grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.pf-dashboard-command .pf-dashboard-action {
+  min-height:94px; padding:12px 13px; border:1px solid #d8e6f3; border-radius:13px;
+  background:#f8fbff; color:var(--command-ink); box-shadow:0 4px 12px #081e3720;
+  transition:box-shadow 150ms ease,background 150ms ease;
+}
+.pf-dashboard-command .pf-dashboard-action[data-tone="amber"] { background:#fff9ee; border-color:#f1ddb1; }
+.pf-dashboard-command .pf-dashboard-action[data-tone="red"] { background:#fff4f6; border-color:#f3cdd6; }
+.pf-dashboard-command .pf-dashboard-action:hover { background:#fff; box-shadow:0 4px 15px #081e3752; }
+.pf-dashboard-command .pf-dashboard-action:focus-visible { outline-color:#a7eadc; }
+.pf-dashboard-command .pf-dashboard-action-label { justify-content:flex-start; font-size:12px; }
+.pf-dashboard-command .pf-dashboard-action-label .pf-dashboard-action-arrow { margin-left:auto; font-size:15px; }
+.pf-dashboard-command .pf-dashboard-action-label .pf-dashboard-action-icon { display:inline-flex; color:var(--pf-action-accent,#245d93); flex:none; }
+.pf-dashboard-command .pf-dashboard-action[data-tone] .pf-dashboard-action-count { padding:0; background:transparent; }
+.pf-dashboard-command .pf-dashboard-action-count { font-size:25px; letter-spacing:-.04em; }
+.pf-dashboard-command .pf-dashboard-action-detail { color:var(--command-muted); line-height:1.3; }
+.pf-dashboard-command .pf-dashboard-panel { border:1px solid var(--command-line); border-radius:16px; background:#fff; box-shadow:0 5px 16px #153c6910; }
+.pf-dashboard-command .pf-dashboard-panel .pf-dashboard-section-heading { color:var(--command-ink); letter-spacing:-.02em; }
+.pf-dashboard-command .pf-dashboard-pulse { background:linear-gradient(145deg,#edf6ff 0%,#fff 45%); }
+.pf-dashboard-command .pf-dashboard-stock-watch { background:linear-gradient(144deg,#edf8f7 0%,#fff 58%); }
+.pf-dashboard-command .pf-dashboard-eyebrow { color:#2b5e82; }
+.pf-dashboard-command .pf-dashboard-chart-total { color:#0d345a; font-variant-numeric:tabular-nums; letter-spacing:-.045em; }
+.pf-dashboard-command .pf-dashboard-chart {
+  border:1px solid #dce8f4; border-radius:12px; padding:9px 8px 5px;
+  background:repeating-linear-gradient(to bottom,#fff0 0 31px,#dfeaf5 31px 32px),linear-gradient(#f8fbff,#f1f7fe);
+}
+.pf-dashboard-command .pf-dashboard-chart button[aria-pressed="true"] { border-color:#8eb9e0; background:#e1effc; }
+.pf-dashboard-command .pf-dashboard-chart button:hover { background:#e8f3ff; }
+.pf-dashboard-command [data-channel="online"] { background:#275ac1; }
+.pf-dashboard-command [data-channel="counter"] { background:#16857b; }
+.pf-dashboard-command [data-channel="unlinked"] { background:#667b92; }
+.pf-dashboard-command .pf-dashboard-chart-note { color:var(--command-muted); }
+.pf-dashboard-command .pf-dashboard-chart-empty {
+  display:flex; align-items:center; gap:12px; padding:clamp(14px,2.3vw,23px); min-height:94px;
+  border:1px dashed #b8cfe5; border-radius:11px; background:#f4f9ff; color:var(--command-ink);
+}
+.pf-dashboard-command .pf-dashboard-chart-empty strong { font-size:13px; }
+.pf-dashboard-command .pf-dashboard-chart-empty p { margin:3px 0 6px; }
+.pf-dashboard-command .pf-dashboard-chart-empty svg { flex:none; width:42px; height:42px; padding:10px; box-sizing:border-box; color:#2b63aa; background:#e2effc; border-radius:12px; }
+.pf-dashboard-command .pf-dashboard-stock-watch .pf-dashboard-metric { background:#f0f8f7; }
+.pf-dashboard-command .pf-dashboard-stock-track [data-stock="reserved"] { background:#548c97; }
+.pf-dashboard-command .pf-dashboard-upcoming { border-top:3px solid #4a8eaa; }
+.pf-dashboard-command .pf-dashboard-summary .pf-dashboard-panel { border-top:3px solid #91b7db; }
+.pf-dashboard-command .pf-dashboard-summary .pf-dashboard-panel + .pf-dashboard-panel { border-top-color:#7aaea8; }
+@media (max-width:640px) {
+  .pf-dashboard-command .pf-dashboard-hero .pf-dashboard-trio { grid-template-columns:1fr; gap:7px; }
+  .pf-dashboard-command .pf-dashboard-hero { border-radius:15px; }
+  .pf-dashboard-command .pf-dashboard-action { min-height:0; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 9px; }
+  .pf-dashboard-command .pf-dashboard-action-label { grid-column:1; }
+  .pf-dashboard-command .pf-dashboard-action-label .pf-dashboard-action-arrow { display:none; }
+  .pf-dashboard-command .pf-dashboard-action-count { grid-column:2; grid-row:1 / span 2; justify-self:end; }
+  .pf-dashboard-command .pf-dashboard-action-detail { grid-column:1; }
+  .pf-dashboard-command .pf-dashboard-chart { padding-inline:4px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .pf-dashboard-command .pf-dashboard-action { transition:none; }
+}

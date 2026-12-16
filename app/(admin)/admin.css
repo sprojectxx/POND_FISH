@@ -1153,3 +1153,42 @@ div[style*="position:fixed"] div::-webkit-scrollbar-thumb:hover,
 .pf-inventory-price-preview p { margin: 8px 0; color: #425b73; }
 .pf-inventory-price-preview ul { max-height: 160px; overflow-y: auto; margin: 0; padding-left: 20px; }
 .pf-inventory-price-preview li + li { margin-top: 4px; }
+
+/* Executive dashboard: actionable queues first, operational trends second. */
+.pf-dashboard-command .pf-dashboard-panel { border-color: #ccd9e7; padding: clamp(14px, 2vw, 21px); }
+.pf-dashboard-command .pf-dashboard-action { border-color: #ccd9e7; }
+.pf-dashboard-primary { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.pf-dashboard-primary-aside { display: grid; min-width: 0; gap: 16px; }
+.pf-dashboard-eyebrow { display: block; color: #475569; font-size: 10px; letter-spacing: .08em; font-weight: 800; text-transform: uppercase; margin-bottom: 4px; }
+.pf-dashboard-pulse .pf-dashboard-section-heading, .pf-dashboard-stock-watch .pf-dashboard-section-heading { font-size: 18px; }
+.pf-dashboard-chart-total { display: block; color: #0f2c59; font-size: clamp(24px, 3vw, 36px); line-height: 1.18; }
+.pf-dashboard-chart-note, .pf-dashboard-empty { color: #475569; font-size: 12px; line-height: 1.5; }
+.pf-dashboard-chart-note { margin: 4px 0 12px; }
+.pf-dashboard-empty { background: #f5f8fc; padding: 12px; border-radius: 8px; margin: 12px 0 0; }
+.pf-dashboard-chart { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); list-style: none; gap: clamp(2px, 1vw, 8px); padding: 0; margin: 14px 0 0; }
+.pf-dashboard-chart button { display: grid; grid-template-rows: 132px auto; gap: 5px; align-items: end; width: 100%; border: 1px solid transparent; border-radius: 9px; padding: 5px 0; background: transparent; cursor: pointer; color: #334155; font: inherit; font-size: 10px; font-weight: 650; }
+.pf-dashboard-chart button[aria-pressed="true"] { background: #eef5ff; border-color: #b8ceed; color: #123d72; }
+.pf-dashboard-chart button:hover { background: #f1f6fe; }
+.pf-dashboard-chart button:focus-visible, .pf-dashboard-stock-list a:focus-visible { outline: 2px solid #1e56a0; outline-offset: 2px; }
+.pf-dashboard-bar-track { display: flex; flex-direction: column-reverse; align-self: stretch; justify-self: center; width: 55%; max-width: 38px; border-radius: 5px; overflow: hidden; border-bottom: 2px solid #cbd5e1; }
+.pf-dashboard-command [data-channel="online"] { background: #1d4e91; }
+.pf-dashboard-command [data-channel="counter"] { background: #3f8196; }
+.pf-dashboard-command [data-channel="unlinked"] { background: #64748b; }
+.pf-dashboard-chart-key, .pf-dashboard-chart-detail { display: flex; gap: 8px 14px; flex-wrap: wrap; font-size: 12px; color: #334155; margin-top: 12px; }
+.pf-dashboard-chart-key span { display: inline-flex; align-items: center; gap: 5px; }
+.pf-dashboard-chart-key i { width: 9px; height: 9px; border-radius: 2px; }
+.pf-dashboard-chart-detail { padding-top: 10px; border-top: 1px solid #dce6f0; justify-content: space-between; }
+.pf-dashboard-stock-list { list-style: none; padding: 0; margin: 10px 0 0; }
+.pf-dashboard-stock-list li { border-top: 1px solid #e8eef5; }
+.pf-dashboard-stock-list a { display: grid; gap: 5px; padding: 8px 2px; text-decoration: none; color: #0f2c59; }
+.pf-dashboard-stock-list a:hover strong { text-decoration: underline; }
+.pf-dashboard-stock-label { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 3px 8px; font-size: 12px; }
+.pf-dashboard-stock-label span { color: #92400e; }
+.pf-dashboard-stock-label span[data-out="true"] { color: #b91c1c; font-weight: 750; }
+.pf-dashboard-stock-track { display: flex; overflow: hidden; height: 5px; border-radius: 4px; background: #e7edf5; }
+.pf-dashboard-stock-track [data-stock="available"] { background: #b56b08; }
+.pf-dashboard-stock-track [data-stock="reserved"] { background: #6d8cae; }
+.pf-dashboard-stock-list small { font-size: 11px; color: #475569; }
+.pf-dashboard-summary a { display: inline-block; margin-top: 8px; }
+@media (max-width: 960px) { .pf-dashboard-primary { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 440px) { .pf-dashboard-chart button { font-size: 9px; grid-template-rows: 103px auto; } }

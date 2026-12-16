@@ -78,6 +78,17 @@ export default function AdminTransactionsPage() {
   const [paymentMethodFilter, setPaymentMethodFilter] = useState('ALL');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [filtersReady, setFiltersReady] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const from = params.get('dateFrom');
+    const to = params.get('dateTo');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(from ?? '')) setDateFrom(from);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(to ?? '')) setDateTo(to);
+    if (params.get('status') === 'COMPLETED') setStatusFilter('COMPLETED');
+    setFiltersReady(true);
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -126,8 +137,8 @@ export default function AdminTransactionsPage() {
   );
 
   useEffect(() => {
-    fetchTransactions(1);
-  }, [debouncedSearch, statusFilter, paymentMethodFilter, dateFrom, dateTo]);
+    if (filtersReady) fetchTransactions(1);
+  }, [filtersReady, debouncedSearch, statusFilter, paymentMethodFilter, dateFrom, dateTo]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();

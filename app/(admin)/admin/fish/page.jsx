@@ -37,6 +37,7 @@ export default function AdminFishPage() {
   useEffect(() => {
     const filters = new URLSearchParams(window.location.search);
     if (filters.get('stock') === 'low') setStockFilter('LOW');
+    if (filters.get('search')) setSearch(filters.get('search').slice(0, 100));
     if (filters.get('category')) setCategoryFilter(filters.get('category'));
   }, []);
   const [page, setPage] = useState(1);

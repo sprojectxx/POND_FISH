@@ -9,16 +9,29 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { AdminPageHeader } from '@/components/ui';
+import { SalesPulse, StockWatch } from './DashboardAnalytics';
+import './dashboard.css';
 import { getAdminLoginUrl, isPortalSubdomain } from '@/lib/portal-routing';
 
 import { LOW_STOCK_KG, PICKUPS_DUE } from '@/lib/admin-operations';
 
-function ActionCard({ title, count, detail, href, tone }) {
+function QueueIcon({ type }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {type === 'pickup' && <path d="M4 10h16l-1.5 10h-13L4 10Zm3 0 4-6m6 6-4-6" />}
+      {type === 'alert' && <path d="M10.2 4.8 2.5 18a1.4 1.4 0 0 0 1.2 2h16.6a1.4 1.4 0 0 0 1.2-2L13.8 4.8a2 2 0 0 0-3.6 0ZM12 9v4m0 3h.01" />}
+      {type === 'stock' && <path d="M12 3 3 7.5v9l9 4.5 9-4.5v-9L12 3Zm0 9 9-4.5M12 12 3 7.5m9 4.5v9" />}
+    </svg>
+  );
+}
+
+function ActionCard({ title, count, detail, href, tone, icon }) {
   return (
     <a className="pf-dashboard-action" data-tone={count > 0 ? tone : undefined} href={href}>
       <span className="pf-dashboard-action-label">
+        <span className="pf-dashboard-action-icon"><QueueIcon type={icon} /></span>
         {title}
-        <span aria-hidden="true">&rarr;</span>
+        <span className="pf-dashboard-action-arrow" aria-hidden="true">&rarr;</span>
       </span>
       <strong className="pf-dashboard-action-count">{count ?? 'Unavailable'}</strong>
       <span className="pf-dashboard-action-detail">{detail}</span>
@@ -155,8 +168,6 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const formatWeight = (value) => Number(value).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-
   const formatCurrency = (val) => {
     const num = Number(val) || 0;
     return `₹${num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -166,6 +177,7 @@ export default function AdminDashboardPage() {
     <div className="pf-admin-page-shell">
       <AdminPageHeader
         title="Dashboard"
+        subtitle="Store activity, sales and stock at a glance"
         variant="dashboard"
         actions={
           <>
@@ -389,52 +401,48 @@ export default function AdminDashboardPage() {
       {loading && !metrics && <DashboardSkeleton />}
 
       {metrics && (
-        <div className="pf-dashboard-overview">
-          <section aria-labelledby="dashboard-needs-attention">
-            <div className="pf-dashboard-block-heading">
-              <h2 id="dashboard-needs-attention" className="pf-dashboard-section-heading">Needs attention</h2>
-              {metrics.truck.status === 'LIVE' && (
-                <a className="pf-dashboard-chip pf-dashboard-chip-live" href="/admin/journeys">
-                  <span aria-hidden="true" /> Truck live · View tracking
-                </a>
-              )}
-            </div>
-            <div className="pf-dashboard-trio">
-              <ActionCard title="Pickups due today" count={metrics.operations?.pickups_due_today}
-                detail="Due by end of day (IST)" tone="blue" href={`/admin/bookings?status=${PICKUPS_DUE}`} />
-              <ActionCard title="Order alerts" count={metrics.operations?.order_alerts}
-                detail={metrics.operations?.order_alerts == null ? 'Open the alerts page to check' :
-                  metrics.operations?.urgent_order_alerts > 0 ? `${metrics.operations.urgent_order_alerts} urgent` :
-                    'Review operational exceptions'}
-                tone={metrics.operations?.urgent_order_alerts > 0 ? 'red' : 'amber'} href="/admin/exceptions" />
-              <ActionCard title="Low stock" count={metrics.inventory.low_stock}
-                detail={`Varieties with under ${LOW_STOCK_KG} kg available`} tone="amber" href="/admin/fish?stock=low" />
+        <div className="pf-dashboard-overview pf-dashboard-command">
+          <section className="pf-dashboard-hero" aria-labelledby="dashboard-overview">
+            <div className="pf-dashboard-hero-content">
+              <div className="pf-dashboard-hero-copy">
+                <span className="pf-dashboard-kicker">PondFish Admin</span>
+                <h2 id="dashboard-overview" className="pf-dashboard-hero-title">Store overview</h2>
+                <p>Pickups, sales and stock in one place.</p>
+              </div>
+              <div className="pf-dashboard-block-heading">
+                <h3 className="pf-dashboard-section-heading">Needs attention</h3>
+                {metrics.truck.status === 'LIVE' && (
+                  <a className="pf-dashboard-chip pf-dashboard-chip-live" href="/admin/journeys">
+                    <span aria-hidden="true" /> Truck live · View tracking
+                  </a>
+                )}
+              </div>
+              <div className="pf-dashboard-trio">
+                <ActionCard icon="pickup" title="Pickups due today" count={metrics.operations?.pickups_due_today}
+                  detail="Due by end of day (IST)" tone="blue" href={`/admin/bookings?status=${PICKUPS_DUE}`} />
+                <ActionCard icon="alert" title="Order alerts" count={metrics.operations?.order_alerts}
+                  detail={metrics.operations?.order_alerts == null ? 'Open the alerts page to check' :
+                    metrics.operations?.urgent_order_alerts > 0 ? `${metrics.operations.urgent_order_alerts} urgent` :
+                      'Review operational exceptions'}
+                  tone={metrics.operations?.urgent_order_alerts > 0 ? 'red' : 'amber'} href="/admin/exceptions" />
+                <ActionCard icon="stock" title="Low stock" count={metrics.inventory.low_stock}
+                  detail={`Varieties with under ${LOW_STOCK_KG} kg available`} tone="amber" href="/admin/fish?stock=low" />
+              </div>
             </div>
           </section>
 
-          <div className="pf-dashboard-panels">
-            <section className="pf-dashboard-panel" aria-labelledby="dashboard-stock">
-              <div className="pf-dashboard-block-heading">
-                <h2 id="dashboard-stock" className="pf-dashboard-section-heading">Current stock</h2>
-                <a className="pf-dashboard-link" href="/admin/fish">View inventory <span aria-hidden="true">&rarr;</span></a>
-              </div>
-              <dl className="pf-dashboard-metrics">
-                <Metric label="Available" value={formatWeight(metrics.inventory.total_available_kg)} unit="kg" />
-                <Metric label="Reserved" value={formatWeight(metrics.inventory.total_reserved_kg)} unit="kg" />
-              </dl>
-              <div className="pf-dashboard-chips">
-                <span className="pf-dashboard-chip">
-                  {metrics.inventory.available_fish}/{metrics.inventory.total_fish} varieties listed in store
-                </span>
-                {metrics.inventory.aging_fish > 0 && (
-                  <span className="pf-dashboard-chip pf-dashboard-chip-amber">{metrics.inventory.aging_fish} nearing expiry</span>
-                )}
-                {metrics.inventory.expired_fish > 0 && (
-                  <span className="pf-dashboard-chip pf-dashboard-chip-red">{metrics.inventory.expired_fish} marked expired</span>
-                )}
-              </div>
-            </section>
+          <div className="pf-dashboard-primary">
+            <div className="pf-dashboard-primary-aside">
+              <SalesPulse days={metrics.transactions.sales_trend} />
+            </div>
+            <div className="pf-dashboard-primary-aside">
+              <StockWatch items={metrics.inventory.stock_watch} lowThreshold={LOW_STOCK_KG}
+                availableKg={metrics.inventory.total_available_kg} reservedKg={metrics.inventory.total_reserved_kg} />
+              <UpcomingPickups pickups={metrics.operations?.upcoming_pickups ?? []} />
+            </div>
+          </div>
 
+          <div className="pf-dashboard-panels pf-dashboard-summary">
             <section className="pf-dashboard-panel" aria-labelledby="dashboard-sales">
               <div className="pf-dashboard-block-heading">
                 <h2 id="dashboard-sales" className="pf-dashboard-section-heading">Bookings &amp; sales</h2>
@@ -450,8 +458,22 @@ export default function AdminDashboardPage() {
                 <a className="pf-dashboard-link" href="/admin/transactions">View transactions <span aria-hidden="true">&rarr;</span></a>
               </div>
             </section>
+            <section className="pf-dashboard-panel" aria-labelledby="dashboard-store">
+              <div className="pf-dashboard-block-heading">
+                <h2 id="dashboard-store" className="pf-dashboard-section-heading">Store snapshot</h2>
+                <span className="pf-dashboard-chip">Current status</span>
+              </div>
+              <dl className="pf-dashboard-metrics">
+                <Metric label="Active subscriptions" value={metrics.subscriptions.active_subscriptions} />
+                <Metric label="Expiring in 7 days" value={metrics.subscriptions.expiring_soon} />
+                <Metric label="Enabled staff accounts" value={metrics.workers.active_workers} />
+              </dl>
+              <div className="pf-dashboard-chips">
+                <a className="pf-dashboard-link" href="/admin/subscriptions">Subscriptions →</a>
+                <a className="pf-dashboard-link" href="/admin/workers">Staff accounts →</a>
+              </div>
+            </section>
           </div>
-          <UpcomingPickups pickups={metrics.operations?.upcoming_pickups ?? []} />
         </div>
       )}
     </div>
