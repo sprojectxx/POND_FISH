@@ -70,6 +70,7 @@ function BackArrowIcon({ size = 18, color = '#FFFFFF' }) {
 export default function FishDetailsScreen({
   routeParams = {},
   onNavigate,
+  onGoBack,
   cartCount = 0,
   onCartUpdated,
 }) {
@@ -181,6 +182,10 @@ export default function FishDetailsScreen({
   }, [fishId, fetchDetails]);
 
   const goBack = useCallback(() => {
+    if (onGoBack) {
+      onGoBack('HOME');
+      return;
+    }
     const returnTarget =
       routeParams?.returnTo && routeParams.returnTo !== 'FISH_DETAILS'
         ? routeParams.returnTo
@@ -188,7 +193,7 @@ export default function FishDetailsScreen({
     if (onNavigate) {
       onNavigate(returnTarget);
     }
-  }, [onNavigate, routeParams?.returnTo]);
+  }, [onGoBack, onNavigate, routeParams?.returnTo]);
 
   if (loading && !fish) {
     return (
@@ -203,7 +208,7 @@ export default function FishDetailsScreen({
           >
             <BackArrowIcon size={18} color="#FFFFFF" />
           </TouchableOpacity>
-          <CartBadgeButton count={cartCount} onPress={() => onNavigate && onNavigate('CART')} />
+          <CartBadgeButton count={cartCount} onPress={() => onNavigate && onNavigate('CART', { returnTo: 'FISH_DETAILS' })} />
         </View>
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color="#1E56A0" />
@@ -226,7 +231,7 @@ export default function FishDetailsScreen({
           >
             <BackArrowIcon size={18} color="#FFFFFF" />
           </TouchableOpacity>
-          <CartBadgeButton count={cartCount} onPress={() => onNavigate && onNavigate('CART')} />
+          <CartBadgeButton count={cartCount} onPress={() => onNavigate && onNavigate('CART', { returnTo: 'FISH_DETAILS' })} />
         </View>
         <ErrorStateView
           title="Unable to load fish details"
@@ -349,7 +354,7 @@ export default function FishDetailsScreen({
         `${fish.name} (${totalWeightKg} kg) added to basket!`,
         [
           { text: 'Keep Browsing', style: 'cancel' },
-          { text: 'View Cart', onPress: () => onNavigate && onNavigate('CART') },
+          { text: 'View Cart', onPress: () => onNavigate && onNavigate('CART', { returnTo: 'FISH_DETAILS' }) },
         ]
       );
     } catch (err) {

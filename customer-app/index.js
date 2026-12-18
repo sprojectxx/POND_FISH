@@ -1,6 +1,7 @@
 import { AppRegistry, LogBox, Text, TextInput, Platform } from 'react-native';
 import App from './App';
 import { getMessaging, setBackgroundMessageHandler } from '@react-native-firebase/messaging';
+import { showPhoneTrayNotification } from './src/services/phone-alerts';
 
 LogBox.ignoreAllLogs();
 
@@ -24,8 +25,12 @@ if (TextInput.defaultProps == null) {
 TextInput.defaultProps.style = defaultFont;
 
 if (Platform.OS === 'android') {
-  // Android shows the provider's notification payload while PondFish is in the background.
-  setBackgroundMessageHandler(getMessaging(), async () => {});
+  // Show a tray alert in background if a data-only FCM message arrives without a notification block.
+  setBackgroundMessageHandler(getMessaging(), async (remoteMessage) => {
+    if (!remoteMessage?.notification && (remoteMessage?.data?.title || remoteMessage?.data?.body)) {
+      await showPhoneTrayNotification(remoteMessage).catch(() => {});
+    }
+  });
 }
 
 AppRegistry.registerComponent('PondFishCustomer', () => App);

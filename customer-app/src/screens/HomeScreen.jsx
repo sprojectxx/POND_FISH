@@ -172,12 +172,14 @@ export async function fetchHomeDataOrchestrated({
 
 export default function HomeScreen({
   routeParams = {},
+  customerProfile = null,
+  onCustomerUpdated,
   onNavigate,
   cartCount = 0,
   cartSummary: passedCartSummary = null,
   onCartUpdated,
 }) {
-  const initialCustomer = routeParams?.customer || {};
+  const initialCustomer = customerProfile || routeParams?.customer || {};
   const [customer, setCustomer] = useState(initialCustomer);
   const [fishList, setFishList] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -240,6 +242,13 @@ export default function HomeScreen({
     };
   }, []);
 
+  const handleProfileSynced = useCallback((nextCust) => {
+    setCustomer(nextCust);
+    if (onCustomerUpdated && nextCust && typeof nextCust === 'object') {
+      onCustomerUpdated(nextCust);
+    }
+  }, [onCustomerUpdated]);
+
   const loadAllData = useCallback(async (isRefresh = false) => {
     return fetchHomeDataOrchestrated({
       apiClient: api,
@@ -247,7 +256,7 @@ export default function HomeScreen({
       setCategories,
       setSubData,
       setTrackingData,
-      setCustomer,
+      setCustomer: handleProfileSynced,
       setLoading,
       setRefreshing,
       setError,
@@ -257,7 +266,7 @@ export default function HomeScreen({
       isRefresh,
       existingCategories: categoriesRef.current,
     });
-  }, []);
+  }, [handleProfileSynced]);
 
   useEffect(() => {
     loadAllData();
@@ -418,21 +427,27 @@ export default function HomeScreen({
 
   const keyExtractor = useCallback((item) => String(item.id || item._id || item.name), []);
 
+  // Prefer latest shell-synced customerProfile so ProfileScreen edits reflect immediately on HomeScreen
+  const effectiveCustomer =
+    customerProfile && typeof customerProfile === 'object'
+      ? { ...(customer || {}), ...customerProfile }
+      : customer;
+
   // Derive location label honestly from profile fields (no hardcoded fallback location)
   const customerArea =
-    customer?.area ||
-    customer?.address?.area ||
-    customer?.address?.street ||
-    customer?.address?.formatted ||
-    (typeof customer?.address === 'string' ? customer.address : null) ||
-    customer?.selectedAddress ||
+    effectiveCustomer?.area ||
+    effectiveCustomer?.address?.area ||
+    effectiveCustomer?.address?.street ||
+    effectiveCustomer?.address?.formatted ||
+    (typeof effectiveCustomer?.address === 'string' ? effectiveCustomer.address : null) ||
+    effectiveCustomer?.selectedAddress ||
     routeParams?.selectedAddress ||
     null;
 
   const displayLocation = customerArea ? String(customerArea).trim() : 'Set Area';
   const avatarInitial =
-    customer?.name && String(customer.name).trim()
-      ? String(customer.name).trim().charAt(0).toUpperCase()
+    effectiveCustomer?.name && String(effectiveCustomer.name).trim()
+      ? String(effectiveCustomer.name).trim().charAt(0).toUpperCase()
       : 'U';
 
   const hasActiveSub = Boolean(subData?.hasSubscription && subData?.subscription);
@@ -705,7 +720,7 @@ export default function HomeScreen({
 
             <TouchableOpacity
               style={styles.profileBtn}
-              onPress={() => onNavigate && onNavigate('PROFILE')}
+              onPress={() => onNavigate && onNavigate('PROFILE', { returnTo: 'HOME' })}
               activeOpacity={0.85}
               accessibilityRole="button"
               accessibilityLabel="View Profile"
@@ -1125,7 +1140,13 @@ const DashboardBanners = React.memo(function DashboardBanners({ subData, trackin
       {hasTracking && (
         <TouchableOpacity
           style={styles.liveTruckCard}
-          onPress={() => onNavigate && onNavigate('LIVE_TRACKING')}
+          onPress={() =>
+            onNavigate &&
+            onNavigate('LIVE_TRACKING', {
+              journeyId: trackingData.journeyId || trackingData.id || null,
+              returnTo: 'HOME',
+            })
+          }
           activeOpacity={0.9}
           accessibilityRole="button"
         >

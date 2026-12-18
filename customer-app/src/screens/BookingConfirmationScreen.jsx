@@ -79,7 +79,7 @@ function QrTicketGraphic({ value, size = 180 }) {
   );
 }
 
-export default function BookingConfirmationScreen({ routeParams = {}, onNavigate }) {
+export default function BookingConfirmationScreen({ routeParams = {}, onNavigate, onGoBack }) {
   const initialBooking = routeParams.booking || null;
   const bookingId = routeParams.bookingId || initialBooking?.id || null;
 
@@ -96,6 +96,7 @@ export default function BookingConfirmationScreen({ routeParams = {}, onNavigate
   const abortControllerRef = useRef(null);
   const hasSeedBookingRef = useRef(Boolean(initialBooking));
   hasSeedBookingRef.current = Boolean(booking || initialBooking);
+  const expirySyncedRef = useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -171,6 +172,12 @@ export default function BookingConfirmationScreen({ routeParams = {}, onNavigate
       const diffMs = expiresAtMs - Date.now();
       if (diffMs <= 0) {
         setTimeLeft('Expired');
+        if (!expirySyncedRef.current && booking?.id && status === 'RESERVED' && typeof api.processBookingExpiry === 'function') {
+          expirySyncedRef.current = true;
+          api.processBookingExpiry(booking.id)
+            .then(() => fetchDetails())
+            .catch(() => {});
+        }
         return;
       }
       const totalMins = Math.floor(diffMs / 60000);
@@ -182,7 +189,7 @@ export default function BookingConfirmationScreen({ routeParams = {}, onNavigate
     updateCountdown();
     const interval = setInterval(updateCountdown, 15000);
     return () => clearInterval(interval);
-  }, [expiresAtMs, hasValidExpiry, isCompleted, isCancelled, status]);
+  }, [expiresAtMs, hasValidExpiry, isCompleted, isCancelled, status, booking?.id, fetchDetails]);
 
   async function handleCancelBooking() {
     if (!booking?.id || cancelling) return;
@@ -222,6 +229,10 @@ export default function BookingConfirmationScreen({ routeParams = {}, onNavigate
   }
 
   const goBack = () => {
+    if (onGoBack) {
+      onGoBack('BOOKING_HISTORY');
+      return;
+    }
     const target =
       routeParams?.returnTo && routeParams.returnTo !== 'BOOKING_CONFIRMATION'
         ? routeParams.returnTo

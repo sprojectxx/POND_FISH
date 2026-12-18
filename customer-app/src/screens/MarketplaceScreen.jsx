@@ -1,4 +1,8 @@
 /**
+ * @deprecated Legacy Marketplace screen superseded by HomeScreen.jsx.
+ * Canonical 'MARKETPLACE' navigation targets are normalized to 'HOME' via navigation-guard.js.
+ * Preserved only for backwards-compatible unit test suite checks.
+ *
  * Screen: CP-03 — Fish Marketplace
  * Traceability: PondFish Customer Mobile App UI Specification (Section 24-26)
  * Browse live fish catalogue with search, category filtering, availability states,

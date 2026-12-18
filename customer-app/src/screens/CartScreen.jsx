@@ -23,7 +23,7 @@ import OptimizedFishImage from '../components/OptimizedFishImage';
 import EmptyStateView from '../components/EmptyStateView';
 import ErrorStateView from '../components/ErrorStateView';
 
-export default function CartScreen({ routeParams = {}, onNavigate, onCartUpdated }) {
+export default function CartScreen({ routeParams = {}, onNavigate, onGoBack, onCartUpdated }) {
   const [cart, setCart] = useState({
     items: [],
     summary: { totalItems: 0, totalQuantity: 0, totalAmount: 0, isAllBookable: true },
@@ -230,6 +230,10 @@ export default function CartScreen({ routeParams = {}, onNavigate, onCartUpdated
     cartItems.length > 0 && !hasIneligibleItems && cart.summary?.isAllBookable !== false;
 
   const goBack = () => {
+    if (onGoBack) {
+      onGoBack('HOME');
+      return;
+    }
     const target =
       routeParams?.returnTo && routeParams.returnTo !== 'CART' ? routeParams.returnTo : 'HOME';
     if (onNavigate) onNavigate(target);

@@ -29,7 +29,7 @@ import {
   resolveCustomerPrefill,
 } from '../utils/razorpay-helper';
 
-export default function CheckoutScreen({ routeParams = {}, onNavigate, onCartUpdated }) {
+export default function CheckoutScreen({ routeParams = {}, onNavigate, onGoBack, onCartUpdated }) {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [preview, setPreview] = useState(null);
@@ -205,6 +205,10 @@ export default function CheckoutScreen({ routeParams = {}, onNavigate, onCartUpd
   }
 
   const goBack = () => {
+    if (onGoBack) {
+      onGoBack('CART');
+      return;
+    }
     const target =
       routeParams?.returnTo && routeParams.returnTo !== 'CHECKOUT' ? routeParams.returnTo : 'CART';
     if (onNavigate) onNavigate(target);
@@ -442,7 +446,7 @@ export default function CheckoutScreen({ routeParams = {}, onNavigate, onCartUpd
 
                   <TouchableOpacity
                     style={styles.editCartChip}
-                    onPress={() => onNavigate && onNavigate('CART')}
+                    onPress={() => onNavigate && onNavigate('CART', { returnTo: 'CHECKOUT' })}
                     accessibilityRole="button"
                   >
                     <Text style={styles.editCartChipText}>Edit</Text>

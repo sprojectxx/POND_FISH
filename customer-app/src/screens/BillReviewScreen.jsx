@@ -41,11 +41,13 @@ function toNum(val, fallback = 0) {
   return Number.isFinite(n) ? n : fallback;
 }
 
-export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
+export default function BillReviewScreen({ routeParams = {}, onNavigate, onGoBack }) {
   const { scanId, initialScan, capturedImageUri } = routeParams;
 
   const [loading, setLoading] = useState(true);
   const [previewData, setPreviewData] = useState(null);
+  const [billScanData, setBillScanData] = useState(initialScan || null);
+  const effectiveScan = initialScan || billScanData;
   const [billNumber, setBillNumber] = useState(initialScan?.bill_number || '');
   const [billNumberMissing, setBillNumberMissing] = useState(initialScan?.bill_number_missing ?? !initialScan?.bill_number);
   const [editingBillNumber, setEditingBillNumber] = useState(false);
@@ -78,8 +80,21 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
         setLoading(true);
         setErrorMessage(null);
       }
-      const res = await api.previewPhysicalTransaction(currentScanId, initialScan?.items || []);
+      const [res, scanRes] = await Promise.all([
+        api.previewPhysicalTransaction(currentScanId, initialScan?.items || []),
+        !initialScan && typeof api.getBillScan === 'function'
+          ? api.getBillScan(currentScanId).catch(() => null)
+          : Promise.resolve(null),
+      ]);
       if (!isMountedRef.current || seq !== requestSeqRef.current) return;
+      if (scanRes?.success && scanRes.data) {
+        setBillScanData(scanRes.data);
+        if (scanRes.data.bill_number && !billNumber) {
+          setBillNumber(scanRes.data.bill_number);
+          setBillNumberMissing(Boolean(scanRes.data.bill_number_missing));
+          setManualInput(scanRes.data.bill_number);
+        }
+      }
       if (res.success && res.data) {
         setPreviewData(res.data);
         if (res.data.billNumber) {
@@ -258,15 +273,15 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
 
   const subCoverage = previewData?.subscriptionCoverage || {};
   const payment = previewData?.payment || {};
-  const items = previewData?.items || initialScan?.items || [];
-  const finalPayable = toNum(payment.finalPayable !== undefined ? payment.finalPayable : (previewData?.totalBillAmount ?? initialScan?.total), 0);
-  const resolvedRemoteReceiptUri = resolveImageUri(initialScan?.image_url || previewData?.billImageUrl, api.getBaseUrl());
+  const items = previewData?.items || effectiveScan?.items || [];
+  const finalPayable = toNum(payment.finalPayable !== undefined ? payment.finalPayable : (previewData?.totalBillAmount ?? effectiveScan?.total), 0);
+  const resolvedRemoteReceiptUri = resolveImageUri(effectiveScan?.image_url || previewData?.billImageUrl, api.getBaseUrl());
   const receiptImageUri = capturedImageUri || resolvedRemoteReceiptUri;
-  const rawConfidence = initialScan?.confidence_score ?? previewData?.confidenceScore ?? 0.85;
+  const rawConfidence = effectiveScan?.confidence_score ?? previewData?.confidenceScore ?? 0.85;
   const confidencePercent = Math.round(rawConfidence * 100);
   const isLowConfidence = confidencePercent < 70;
   const warnings = [
-    ...(initialScan?.warnings || []),
+    ...(effectiveScan?.warnings || []),
     ...(previewData?.warnings || []),
   ].filter((w, i, arr) => arr.indexOf(w) === i);
 
@@ -278,7 +293,13 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.backButton}
-          onPress={() => onNavigate('SCAN_BILL')}
+          onPress={() => {
+            if (onGoBack) {
+              onGoBack('SCAN_BILL');
+              return;
+            }
+            onNavigate('SCAN_BILL');
+          }}
           activeOpacity={0.7}
           accessibilityRole="button"
           accessibilityLabel="Go back"
@@ -493,7 +514,7 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
                 </Text>
                 <TouchableOpacity
                   style={styles.viewPlansBtn}
-                  onPress={() => onNavigate('SUBSCRIPTION')}
+                  onPress={() => onNavigate('SUBSCRIPTION', { returnTo: 'BILL_REVIEW' })}
                   activeOpacity={0.7}
                 >
                   <Text style={styles.viewPlansText}>View Subscription Plans →</Text>
@@ -556,7 +577,13 @@ export default function BillReviewScreen({ routeParams = {}, onNavigate }) {
 
           <TouchableOpacity
             style={styles.secondaryActionBtn}
-            onPress={() => onNavigate('SCAN_BILL')}
+            onPress={() => {
+            if (onGoBack) {
+              onGoBack('SCAN_BILL');
+              return;
+            }
+            onNavigate('SCAN_BILL');
+          }}
             disabled={committing}
             activeOpacity={0.7}
           >

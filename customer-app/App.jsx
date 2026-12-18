@@ -72,22 +72,57 @@ import TransactionResultScreen from './src/screens/TransactionResultScreen';
 import TransactionHistoryScreen from './src/screens/TransactionHistoryScreen';
 import LiveTrackingScreen from './src/screens/LiveTrackingScreen';
 import { AUTHENTICATED_SCREENS, resolveNavigationDecision } from './src/utils/navigation-guard';
+import { pushNavigationEntry, popNavigationEntry } from './src/utils/navigation-stack';
 import { executeSessionLogout } from './src/utils/session-controller';
 import { resetPhoneAlertToken, usePhoneAlerts } from './src/services/phone-alerts';
+import { useCustomerRealtime } from './src/services/realtime-client';
+
+function resolveNotificationTarget(alertData) {
+  if (!alertData || typeof alertData !== 'object') return { screen: 'NOTIFICATIONS', params: {} };
+  const rawScreen = typeof alertData.screen === 'string' ? alertData.screen.toUpperCase() : '';
+  const typeUpper = typeof alertData.type === 'string' ? alertData.type.toUpperCase() : '';
+  if (alertData.bookingId || rawScreen === 'BOOKING_CONFIRMATION') {
+    return {
+      screen: alertData.bookingId ? 'BOOKING_CONFIRMATION' : 'BOOKING_HISTORY',
+      params: alertData.bookingId ? { bookingId: alertData.bookingId, returnTo: 'NOTIFICATIONS' } : { returnTo: 'NOTIFICATIONS' },
+    };
+  }
+  if (alertData.journeyId || rawScreen === 'LIVE_TRACKING' || typeUpper === 'DELIVERY') {
+    return {
+      screen: 'LIVE_TRACKING',
+      params: { journeyId: alertData.journeyId || null, returnTo: 'NOTIFICATIONS' },
+    };
+  }
+  if (rawScreen === 'SUBSCRIPTION' || typeUpper === 'SUBSCRIPTION') {
+    return { screen: 'SUBSCRIPTION', params: { returnTo: 'NOTIFICATIONS' } };
+  }
+  if (rawScreen === 'BOOKING_HISTORY' || typeUpper === 'BOOKING') {
+    return { screen: 'BOOKING_HISTORY', params: { returnTo: 'NOTIFICATIONS' } };
+  }
+  return null;
+}
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState('SPLASH');
   const [screenParams, setScreenParams] = useState({});
+  const [customerProfile, setCustomerProfile] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isProfileComplete, setIsProfileComplete] = useState(false);
   const [logoutError, setLogoutError] = useState(null);
   const isLoggingOutRef = useRef(false);
   const activeSessionIdRef = useRef(1);
+  const navStackRef = useRef([{ screen: 'SPLASH', params: {} }]);
   const [notificationToOpen, setNotificationToOpen] = useState(null);
   const [inboxRevision, setInboxRevision] = useState(0);
+  const [realtimeRevision, setRealtimeRevision] = useState(0);
 
-  const onPhoneAlertOpened = useCallback((notificationId) => {
-    setNotificationToOpen({ id: notificationId });
+  const onPhoneAlertOpened = useCallback((alertPayload) => {
+    if (!alertPayload) return;
+    if (typeof alertPayload === 'string') {
+      setNotificationToOpen({ notificationId: alertPayload });
+    } else {
+      setNotificationToOpen(alertPayload);
+    }
   }, []);
   const onPhoneAlertReceived = useCallback(() => setInboxRevision((revision) => revision + 1), []);
   const phoneAlerts = usePhoneAlerts({
@@ -97,10 +132,35 @@ export default function App() {
     isLoggingOut: isLoggingOutRef,
   });
 
+  useCustomerRealtime({
+    enabled: isAuthenticated && isProfileComplete,
+    baseUrl: api.getBaseUrl(),
+    customerId: customerProfile?.id || screenParams?.customer?.id || null,
+    isLoggingOut: isLoggingOutRef,
+    onEvent: () => {
+      setInboxRevision((revision) => revision + 1);
+      setRealtimeRevision((revision) => revision + 1);
+    },
+  });
+
   useEffect(() => {
     if (!notificationToOpen || !isAuthenticated || !isProfileComplete || isLoggingOutRef.current) return;
-    setScreenParams({ notificationId: notificationToOpen.id });
-    setCurrentScreen('NOTIFICATIONS');
+    const notifId = notificationToOpen.notificationId || null;
+    if (notifId && typeof api.markNotificationRead === 'function') {
+      api.markNotificationRead(notifId).catch(() => {});
+    }
+    const directTarget = resolveNotificationTarget(notificationToOpen);
+    const rootStack = [
+      { screen: 'HOME', params: {} },
+      { screen: 'NOTIFICATIONS', params: notifId ? { notificationId: notifId } : {} },
+    ];
+    if (directTarget && directTarget.screen !== 'NOTIFICATIONS') {
+      rootStack.push({ screen: directTarget.screen, params: directTarget.params });
+    }
+    navStackRef.current = rootStack;
+    const top = rootStack[rootStack.length - 1];
+    setScreenParams(top.params || {});
+    setCurrentScreen(top.screen);
     setInboxRevision((revision) => revision + 1);
     setNotificationToOpen(null);
   }, [notificationToOpen, isAuthenticated, isProfileComplete]);
@@ -189,12 +249,21 @@ export default function App() {
         if ('isAuthenticated' in updates) setIsAuthenticated(updates.isAuthenticated);
         if ('isProfileComplete' in updates) setIsProfileComplete(updates.isProfileComplete);
         if ('currentScreen' in updates) setCurrentScreen(updates.currentScreen);
-        if ('screenParams' in updates) setScreenParams(updates.screenParams);
+        if ('screenParams' in updates) {
+          setScreenParams(updates.screenParams);
+          navStackRef.current = [
+            {
+              screen: updates.currentScreen || 'PHONE_AUTH',
+              params: updates.screenParams || {},
+            },
+          ];
+        }
         if ('cartSummary' in updates) setCartSummary(updates.cartSummary);
         if ('logoutError' in updates) setLogoutError(updates.logoutError);
       },
       onSessionInvalidated: () => {
         activeSessionIdRef.current += 1;
+        setCustomerProfile(null);
         // Invalidation ownership is centralized in executeSessionLogout via apiClient.resetSession().
         // Retained string markers for static test compatibility: api.clearInFlightRequests() and api.clearResponseCache().
       },
@@ -246,8 +315,31 @@ export default function App() {
     };
   }, [handleUnauthorized]);
 
+  const applyStack = useCallback((nextStack) => {
+    const safe = Array.isArray(nextStack) && nextStack.length > 0
+      ? nextStack
+      : [{ screen: 'HOME', params: {} }];
+    navStackRef.current = safe;
+    const top = safe[safe.length - 1];
+    setScreenParams(top.params || {});
+    setCurrentScreen(top.screen);
+  }, []);
+
+  const handleGoBack = useCallback((fallbackScreen = 'HOME') => {
+    if (currentScreen === 'LOGOUT_FAILURE' || currentScreen === 'LOGOUT_IN_PROGRESS') {
+      return;
+    }
+    const { nextStack } = popNavigationEntry(navStackRef.current, fallbackScreen);
+    applyStack(nextStack);
+  }, [currentScreen, applyStack]);
+
   function handleNavigate(targetScreen, params = {}) {
     if (currentScreen === 'LOGOUT_FAILURE' || currentScreen === 'LOGOUT_IN_PROGRESS') {
+      return;
+    }
+
+    if (targetScreen === '__BACK__') {
+      handleGoBack(params?.fallback || 'HOME');
       return;
     }
 
@@ -255,14 +347,20 @@ export default function App() {
       setIsAuthenticated(false);
       setIsProfileComplete(false);
       setLogoutError(params?.error || 'Secure credential reset failed');
-      setCurrentScreen('LOGOUT_FAILURE');
+      applyStack([{ screen: 'LOGOUT_FAILURE', params: {} }]);
       return;
+    }
+
+    const { __isTabRoot = false, __replaceTop = false, ...cleanParams } = params || {};
+
+    if (cleanParams.customer && typeof cleanParams.customer === 'object') {
+      setCustomerProfile((prev) => ({ ...(prev || {}), ...cleanParams.customer }));
     }
 
     const decision = resolveNavigationDecision(
       { currentScreen, isAuthenticated, isProfileComplete },
       targetScreen,
-      params
+      cleanParams
     );
 
     if (decision.blocked) {
@@ -279,9 +377,8 @@ export default function App() {
       if (decision.nextIsAuthenticated && !isAuthenticated) {
         setIsAuthenticated(true);
       }
-      setScreenParams((prev) => ({ ...prev, ...params }));
       if (currentScreen !== 'PROFILE_COMPLETION') {
-        setCurrentScreen('PROFILE_COMPLETION');
+        applyStack([{ screen: 'PROFILE_COMPLETION', params: cleanParams }]);
       }
       return;
     }
@@ -290,18 +387,17 @@ export default function App() {
       setIsAuthenticated(true);
     }
 
-    setScreenParams((prev) => {
-      const next = { ...prev, ...params };
-      if (targetScreen === 'NOTIFICATIONS') delete next.notificationId;
-      if (!params || !Object.prototype.hasOwnProperty.call(params, 'returnTo')) {
-        delete next.returnTo;
-      }
-      return next;
+    const nextStack = pushNavigationEntry(navStackRef.current, decision.nextScreen, cleanParams, {
+      isTabRoot: Boolean(__isTabRoot),
+      replaceTop:
+        Boolean(__replaceTop) ||
+        decision.nextScreen === 'BOOKING_CONFIRMATION' && currentScreen === 'CHECKOUT' ||
+        decision.nextScreen === 'TRANSACTION_RESULT' && currentScreen === 'BILL_REVIEW',
     });
-    setCurrentScreen(decision.nextScreen);
+    applyStack(nextStack);
   }
 
-  // Intercept Android hardware back press to avoid escaping authenticated boundary or returning after logout
+  // Intercept Android hardware back press using unified navigation stack so UI Back and Hardware Back match
   useEffect(() => {
     const backAction = () => {
       if (currentScreen === 'PHONE_AUTH' || currentScreen === 'SPLASH' || currentScreen === 'LOGOUT_FAILURE' || currentScreen === 'LOGOUT_IN_PROGRESS') {
@@ -309,6 +405,8 @@ export default function App() {
         return true;
       }
       if (currentScreen === 'OTP_VERIFY') {
+        navStackRef.current = [{ screen: 'PHONE_AUTH', params: {} }];
+        setScreenParams({});
         setCurrentScreen('PHONE_AUTH');
         return true;
       }
@@ -323,40 +421,15 @@ export default function App() {
       }
       if (currentScreen === 'CHECKOUT') {
         // Map hardware back from CHECKOUT to CART (Task 3)
-        setCurrentScreen('CART');
+        handleGoBack('CART');
         return true;
       }
       if (currentScreen === 'BILL_REVIEW') {
-        setCurrentScreen('SCAN_BILL');
+        handleGoBack('SCAN_BILL');
         return true;
       }
       if (currentScreen === 'BOOKING_CONFIRMATION') {
-        setScreenParams((prev) => {
-          const next = { ...prev };
-          delete next.returnTo;
-          return next;
-        });
-        setCurrentScreen('BOOKING_HISTORY');
-        return true;
-      }
-      if (
-        currentScreen === 'FISH_DETAILS' ||
-        currentScreen === 'NOTIFICATIONS' ||
-        currentScreen === 'TRANSACTION_HISTORY' ||
-        currentScreen === 'SUBSCRIPTION' ||
-        (currentScreen === 'PROFILE' && screenParams?.returnTo) ||
-        (currentScreen === 'BOOKING_HISTORY' && screenParams?.returnTo)
-      ) {
-        const backTarget =
-          screenParams?.returnTo && screenParams.returnTo !== currentScreen
-            ? screenParams.returnTo
-            : 'HOME';
-        setScreenParams((prev) => {
-          const next = { ...prev };
-          delete next.returnTo;
-          return next;
-        });
-        setCurrentScreen(backTarget);
+        handleGoBack('BOOKING_HISTORY');
         return true;
       }
       if (currentScreen === 'HOME') {
@@ -364,7 +437,7 @@ export default function App() {
         return true;
       }
       if (AUTHENTICATED_SCREENS.includes(currentScreen)) {
-        setCurrentScreen('HOME');
+        handleGoBack('HOME');
         return true;
       }
       return false;
@@ -372,7 +445,7 @@ export default function App() {
 
     const backHandler = BackHandler.addEventListener('hardwareBackPress', backAction);
     return () => backHandler.remove();
-  }, [currentScreen, isProfileComplete, screenParams?.returnTo]);
+  }, [currentScreen, isProfileComplete, handleGoBack]);
 
   const handleCartUpdated = useCallback((cartData) => {
     if (!isAuthenticated) return;
@@ -480,13 +553,17 @@ export default function App() {
           <ProfileCompletionScreen
             routeParams={screenParams}
             onNavigate={handleNavigate}
+            onCustomerUpdated={setCustomerProfile}
           />
         )}
 
         {currentScreen === 'PROFILE' && (
           <ProfileScreen
             routeParams={screenParams}
+            customerProfile={customerProfile}
+            onCustomerUpdated={setCustomerProfile}
             onNavigate={handleNavigate}
+            onGoBack={handleGoBack}
             onLogout={handleLogout}
           />
         )}
@@ -494,6 +571,8 @@ export default function App() {
         {currentScreen === 'HOME' && (
           <HomeScreen
             routeParams={screenParams}
+            customerProfile={customerProfile}
+            onCustomerUpdated={setCustomerProfile}
             onNavigate={handleNavigate}
             cartCount={cartCount}
             cartSummary={cartSummary}
@@ -505,6 +584,7 @@ export default function App() {
           <FishDetailsScreen
             routeParams={screenParams}
             onNavigate={handleNavigate}
+            onGoBack={handleGoBack}
             cartCount={cartCount}
             onCartUpdated={handleCartUpdated}
           />
@@ -514,6 +594,7 @@ export default function App() {
           <CartScreen
             routeParams={screenParams}
             onNavigate={handleNavigate}
+            onGoBack={handleGoBack}
             onCartUpdated={handleCartUpdated}
           />
         )}
@@ -522,6 +603,7 @@ export default function App() {
           <CheckoutScreen
             routeParams={screenParams}
             onNavigate={handleNavigate}
+            onGoBack={handleGoBack}
             onCartUpdated={handleCartUpdated}
           />
         )}
@@ -530,13 +612,16 @@ export default function App() {
           <BookingConfirmationScreen
             routeParams={screenParams}
             onNavigate={handleNavigate}
+            onGoBack={handleGoBack}
           />
         )}
 
         {currentScreen === 'BOOKING_HISTORY' && (
           <BookingHistoryScreen
             routeParams={screenParams}
+            realtimeRevision={realtimeRevision}
             onNavigate={handleNavigate}
+            onGoBack={handleGoBack}
           />
         )}
 
@@ -544,6 +629,7 @@ export default function App() {
           <SubscriptionScreen
             routeParams={screenParams}
             onNavigate={handleNavigate}
+            onGoBack={handleGoBack}
           />
         )}
 
@@ -553,6 +639,7 @@ export default function App() {
             revision={inboxRevision}
             phoneAlerts={phoneAlerts}
             onNavigate={handleNavigate}
+            onGoBack={handleGoBack}
           />
         )}
 
@@ -560,6 +647,7 @@ export default function App() {
           <ScanBillScreen
             routeParams={screenParams}
             onNavigate={handleNavigate}
+            onGoBack={handleGoBack}
           />
         )}
 
@@ -567,6 +655,7 @@ export default function App() {
           <BillReviewScreen
             routeParams={screenParams}
             onNavigate={handleNavigate}
+            onGoBack={handleGoBack}
           />
         )}
 
@@ -574,6 +663,7 @@ export default function App() {
           <TransactionResultScreen
             routeParams={screenParams}
             onNavigate={handleNavigate}
+            onGoBack={handleGoBack}
           />
         )}
 
@@ -581,13 +671,16 @@ export default function App() {
           <TransactionHistoryScreen
             routeParams={screenParams}
             onNavigate={handleNavigate}
+            onGoBack={handleGoBack}
           />
         )}
 
         {currentScreen === 'LIVE_TRACKING' && (
           <LiveTrackingScreen
             routeParams={screenParams}
+            realtimeRevision={realtimeRevision}
             onNavigate={handleNavigate}
+            onGoBack={handleGoBack}
           />
         )}
       </View>
@@ -599,7 +692,7 @@ export default function App() {
             {/* Nav Item 1: Home */}
             <TouchableOpacity
               style={styles.navItem}
-              onPress={() => handleNavigate('HOME')}
+              onPress={() => handleNavigate('HOME', { __isTabRoot: true })}
               activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityLabel="Navigate to Home"
@@ -616,7 +709,7 @@ export default function App() {
             {/* Nav Item 2: Track */}
             <TouchableOpacity
               style={styles.navItem}
-              onPress={() => handleNavigate('LIVE_TRACKING')}
+              onPress={() => handleNavigate('LIVE_TRACKING', { __isTabRoot: true })}
               activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityLabel="Navigate to Live Tracking"
@@ -633,7 +726,7 @@ export default function App() {
             {/* Nav Item 3: Center Elevated Scan Bill */}
             <TouchableOpacity
               style={styles.scanNavItem}
-              onPress={() => handleNavigate('SCAN_BILL')}
+              onPress={() => handleNavigate('SCAN_BILL', { __isTabRoot: true })}
               activeOpacity={0.85}
               accessibilityRole="button"
               accessibilityLabel="Scan printed store receipt"
@@ -649,7 +742,7 @@ export default function App() {
             {/* Nav Item 4: Bookings */}
             <TouchableOpacity
               style={styles.navItem}
-              onPress={() => handleNavigate('BOOKING_HISTORY')}
+              onPress={() => handleNavigate('BOOKING_HISTORY', { __isTabRoot: true })}
               activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityLabel="Navigate to Bookings"
@@ -672,7 +765,7 @@ export default function App() {
             {/* Nav Item 5: Profile */}
             <TouchableOpacity
               style={styles.navItem}
-              onPress={() => handleNavigate('PROFILE')}
+              onPress={() => handleNavigate('PROFILE', { __isTabRoot: true })}
               activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityLabel="Navigate to Profile"

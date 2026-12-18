@@ -19,7 +19,7 @@ import {
 import { colors } from '../theme/colors';
 import { api } from '../services/api';
 
-export default function ProfileCompletionScreen({ routeParams, onNavigate }) {
+export default function ProfileCompletionScreen({ routeParams, onNavigate, onCustomerUpdated }) {
   const initialCustomer = routeParams?.customer || {};
   const token = routeParams?.token || '';
 
@@ -117,6 +117,7 @@ export default function ProfileCompletionScreen({ routeParams, onNavigate }) {
 
       if (!isMountedRef.current) return;
       const updatedCustomer = response.data;
+      if (typeof onCustomerUpdated === 'function') onCustomerUpdated(updatedCustomer);
       onNavigate('HOME', { customer: updatedCustomer, token });
     } catch (err) {
       console.error('[PROFILE COMPLETION ERROR]', err);

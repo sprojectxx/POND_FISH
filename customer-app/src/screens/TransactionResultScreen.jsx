@@ -22,7 +22,7 @@ function toNum(val, fallback = 0) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-export default function TransactionResultScreen({ routeParams = {}, onNavigate }) {
+export default function TransactionResultScreen({ routeParams = {}, onNavigate, onGoBack }) {
   const transaction = routeParams?.transaction || {};
 
   const items = Array.isArray(transaction.items) ? transaction.items : [];

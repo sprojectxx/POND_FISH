@@ -58,7 +58,7 @@ function getStatusStyle(status) {
   }
 }
 
-export default function BookingHistoryScreen({ routeParams = {}, onNavigate }) {
+export default function BookingHistoryScreen({ routeParams = {}, realtimeRevision = 0, onNavigate, onGoBack }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [bookings, setBookings] = useState([]);
@@ -67,6 +67,7 @@ export default function BookingHistoryScreen({ routeParams = {}, onNavigate }) {
   const isMountedRef = useRef(true);
   const requestSeqRef = useRef(0);
   const abortControllerRef = useRef(null);
+  const expirySyncRef = useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -96,7 +97,23 @@ export default function BookingHistoryScreen({ routeParams = {}, onNavigate }) {
         return;
       }
 
-      setBookings(Array.isArray(res?.data) ? res.data : []);
+      const list = Array.isArray(res?.data) ? res.data : [];
+      setBookings(list);
+
+      const hasStaleExpiredReservation = list.some(
+        (b) => b && b.status === 'RESERVED' && b.expires_at && new Date(b.expires_at).getTime() <= Date.now()
+      );
+      if (hasStaleExpiredReservation && !expirySyncRef.current && typeof api.processBookingExpiry === 'function') {
+        expirySyncRef.current = true;
+        api.processBookingExpiry()
+          .then(() => api.getBookings({ limit: 50, offset: 0 }, { signal: controller?.signal }))
+          .then((fresh) => {
+            if (isMountedRef.current && fresh?.success !== false && Array.isArray(fresh?.data)) {
+              setBookings(fresh.data);
+            }
+          })
+          .catch(() => {});
+      }
     } catch (err) {
       if (!isMountedRef.current || currentSeq !== requestSeqRef.current) return;
       if (err?.code === 'API_ABORTED') return;
@@ -111,7 +128,7 @@ export default function BookingHistoryScreen({ routeParams = {}, onNavigate }) {
 
   useEffect(() => {
     fetchBookings();
-  }, [fetchBookings]);
+  }, [fetchBookings, realtimeRevision]);
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
@@ -132,12 +149,36 @@ export default function BookingHistoryScreen({ routeParams = {}, onNavigate }) {
   );
 
   const renderBookingCard = ({ item }) => {
+    const upperStatus = String(item.status || '').toUpperCase();
+    const isCancelled = upperStatus === 'CANCELLED';
+    const isCompleted = upperStatus === 'COMPLETED';
+    const isExpired = upperStatus === 'EXPIRED';
+    const isInactive = isCancelled || isCompleted || isExpired;
+
     const statusStyle = getStatusStyle(item.status);
     const itemsList = Array.isArray(item.items) ? item.items : [];
     const mainItem = itemsList.length > 0 ? itemsList[0] : null;
     const itemCount = Number(item.item_count ?? itemsList.length ?? 0);
     const totalKg = Number(item.total_quantity_kg ?? mainItem?.quantity_kg ?? mainItem?.weight_kg ?? 0);
     const totalAmount = Number(item.total_amount ?? 0);
+
+    const statusBoxLabel = isCancelled
+      ? 'RESERVATION STATUS'
+      : isCompleted
+      ? 'PICKUP STATUS'
+      : 'PICKUP WINDOW';
+    const statusBoxValue = isCancelled
+      ? 'Cancelled — No pickup active'
+      : isCompleted
+      ? 'Picked up at store counter'
+      : isExpired
+      ? 'Pickup window expired'
+      : formatPickupWindow(item);
+    const cardActionLabel = isInactive
+      ? isCompleted
+        ? 'View Receipt Details →'
+        : 'View Booking Details →'
+      : 'View Digital QR Pass →';
 
     const storeLabel =
       item.store_name ||
@@ -171,8 +212,8 @@ export default function BookingHistoryScreen({ routeParams = {}, onNavigate }) {
         </View>
 
         <View style={styles.pickupSlotBox}>
-          <Text style={styles.pickupSlotLabel}>PICKUP WINDOW</Text>
-          <Text style={styles.pickupSlotVal}>{formatPickupWindow(item)}</Text>
+          <Text style={styles.pickupSlotLabel}>{statusBoxLabel}</Text>
+          <Text style={styles.pickupSlotVal}>{statusBoxValue}</Text>
         </View>
 
         <View style={styles.itemsSummary}>
@@ -196,12 +237,14 @@ export default function BookingHistoryScreen({ routeParams = {}, onNavigate }) {
 
         <View style={styles.cardFooter}>
           <TouchableOpacity
-            style={styles.qrPassBtn}
+            style={isInactive ? styles.qrPassBtnSecondary : styles.qrPassBtn}
             onPress={() => handleSelectBooking(item)}
             accessibilityRole="button"
             activeOpacity={0.85}
           >
-            <Text style={styles.qrPassBtnText}>View Digital QR Pass →</Text>
+            <Text style={isInactive ? styles.qrPassBtnSecondaryText : styles.qrPassBtnText}>
+              {cardActionLabel}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -216,6 +259,10 @@ export default function BookingHistoryScreen({ routeParams = {}, onNavigate }) {
         <TouchableOpacity
           style={styles.backBtn}
           onPress={() => {
+            if (onGoBack) {
+              onGoBack('HOME');
+              return;
+            }
             const target =
               routeParams?.returnTo && routeParams.returnTo !== 'BOOKING_HISTORY'
                 ? routeParams.returnTo
@@ -497,6 +544,19 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '800',
+  },
+  qrPassBtnSecondary: {
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  qrPassBtnSecondaryText: {
+    color: '#334155',
+    fontSize: 13,
+    fontWeight: '700',
   },
   centerContainer: {
     flex: 1,

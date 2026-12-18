@@ -28,7 +28,7 @@ import {
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 import { api } from '../services/api';
 
-export default function ScanBillScreen({ onNavigate }) {
+export default function ScanBillScreen({ routeParams = {}, onNavigate, onGoBack }) {
   const [processing, setProcessing] = useState(false);
   const [processingStep, setProcessingStep] = useState('');
   const [errorMessage, setErrorMessage] = useState(null);
@@ -219,7 +219,17 @@ export default function ScanBillScreen({ onNavigate }) {
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.backButton}
-          onPress={() => onNavigate('HOME')}
+          onPress={() => {
+            if (onGoBack) {
+              onGoBack('HOME');
+              return;
+            }
+            const target =
+              routeParams?.returnTo && routeParams.returnTo !== 'SCAN_BILL'
+                ? routeParams.returnTo
+                : 'HOME';
+            if (onNavigate) onNavigate(target);
+          }}
           activeOpacity={0.7}
           accessibilityRole="button"
           accessibilityLabel="Go back"

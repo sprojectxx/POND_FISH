@@ -22,7 +22,7 @@ import {
 import { colors } from '../theme/colors';
 import { api } from '../services/api';
 
-export default function TransactionHistoryScreen({ routeParams = {}, onNavigate }) {
+export default function TransactionHistoryScreen({ routeParams = {}, onNavigate, onGoBack }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [transactions, setTransactions] = useState([]);
@@ -252,6 +252,10 @@ export default function TransactionHistoryScreen({ routeParams = {}, onNavigate 
         <TouchableOpacity
           style={styles.backButton}
           onPress={() => {
+            if (onGoBack) {
+              onGoBack('HOME');
+              return;
+            }
             const target =
               routeParams?.returnTo && routeParams.returnTo !== 'TRANSACTION_HISTORY'
                 ? routeParams.returnTo
@@ -270,7 +274,7 @@ export default function TransactionHistoryScreen({ routeParams = {}, onNavigate 
         </View>
         <TouchableOpacity
           style={styles.scanActionBtn}
-          onPress={() => onNavigate('SCAN_BILL')}
+          onPress={() => onNavigate('SCAN_BILL', { returnTo: 'TRANSACTION_HISTORY' })}
           activeOpacity={0.8}
         >
           <Text style={styles.scanActionText}>+ Scan Bill</Text>
@@ -300,7 +304,7 @@ export default function TransactionHistoryScreen({ routeParams = {}, onNavigate 
           </Text>
           <TouchableOpacity
             style={styles.emptyScanBtn}
-            onPress={() => onNavigate('SCAN_BILL')}
+            onPress={() => onNavigate('SCAN_BILL', { returnTo: 'TRANSACTION_HISTORY' })}
             activeOpacity={0.8}
           >
             <Text style={styles.emptyScanBtnText}>Scan Counter Bill</Text>

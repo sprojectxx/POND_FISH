@@ -38,20 +38,28 @@ const APP_VERSION_LABEL = 'PondFish App v1.0.0';
 // 180deg: #6EA3D8 (0%) -> #A9CBEB (45%) -> #DCEBFA (75%) -> #F5F7FA (100%)
 const GRADIENT_BG_BASE64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAEACAYAAACUF9fcAAADaklEQVR4nI3IR3sUZBiF4fOLBUFRFEVRFBXEAoqiKKSThHTSSa+kkD59JtN7n0nybY4uz3W9WczifhYP3mvzUOFKm4cKV9o9VLja7qHC1XYvFd7v8FLZca3DS4VrnV4qXO/0UuF6p48KH3T5qOz4sNtHZceNbh8VbvT4qfBRj5/Kjo9f+qnsuPnST4WbvQEqfNIboLLj074AlR23+gJUuNUfpMJn/UEqOz5/FaSy4/ZAkAq3B0JU+OL/KHw5GKKy485giAp3hkJU+GooTGXH18NhKjvuDoepcHckTIVvRiJUdnw7GqGy495ohAr3xiJU+G7slMqO71+fUtnxw/gplR33x6NUuD8RpcKDiSiVHT9ORqnseDgZo8LDqRgVfpqKUdnx83SMyo5fpuNU+HUmTmXHo5k4FR7NxqnweDZOhcezCSr89iZBZcfvcwkqO57MJajwZD5JhT/mk1R2/LmQpLLj6UKSCk8XU1T4azFFZcffSykqO54tpajwbDlNhX+W01R2/LuSprLj+WqaCs9XM1R4sZqhwou1DBXa1jJUdrSvZ6jQsZ6lsqNzI0tlR9dGlgpdm1kqdG/mqOzoeZujsuPlVo4KvVs5KvRu5anQt52nQv92ngr9O3kqvNrJU2Fgp0CFgd0CFQZ3C1QYelegsmN4r0iFkb0ilR2j+0UqjO0XqTB2UKLC64MSFcYPSlQYPyxRYeKwRIXJozKVHVPHZSpMH5ep7Jg5qVBh9qRChVlPhQpvPBUqzHkqVJjzVqkw761SYcFXpbJj0V+lwpK/RmXHcqBGhZVAjQorwRoVVoM1KqyF6lR2rIfqVNgI16ns2Iw0qPA20qCyY+u0QYXt0wYVtqNNKuxEm1TYjTWp7HgXa1JhL35GZcd+4owKB4kzKjsOk+dUOEqeU+EodU6F49Q5FU7S51Q4SV9QwZO+oII3c0Flhy97QQV/1lHZEcg5KjuCOUeFYN5R2RHKOyo7wnlHdckoOCpECo7KjtOCo7pkFB0VokVHZUes6KguGSVHhXjJUdmRKDmqFkay7KhaGKmyo7IjXXFULYxMxVHZka06qhZGruqo7MhXHRXyNUdlR6HmqOwo1hwVinVHZUep7qjsKNcdFcoNR2VHpeGoWhjVhqNCtemoUGs6qhZGvemoUD9zVGicOSoz/gOQY73sI2lStwAAAABJRU5ErkJggg==';
 
-export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }) {
+export default function ProfileScreen({
+  routeParams = {},
+  customerProfile = null,
+  onCustomerUpdated,
+  onNavigate,
+  onGoBack,
+  onLogout,
+}) {
+  const seedProfile = customerProfile || routeParams?.customer || null;
   // Hook indices 0..11 intentionally preserve test compatibility (Phase 3B.5 Scenario 8.11)
-  const [loading, setLoading] = useState(!routeParams?.customer);
+  const [loading, setLoading] = useState(!seedProfile);
   const [refreshing, setRefreshing] = useState(false);
-  const [profile, setProfile] = useState(routeParams?.customer || null);
+  const [profile, setProfile] = useState(seedProfile);
   const [subscriptionState, setSubscriptionState] = useState(null);
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState('');
   const [profileSuccess, setProfileSuccess] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
-  const [editName, setEditName] = useState(routeParams?.customer?.name || '');
-  const [editAge, setEditAge] = useState(routeParams?.customer?.age ? String(routeParams.customer.age) : '');
-  const [editArea, setEditArea] = useState(routeParams?.customer?.area || '');
+  const [editName, setEditName] = useState(seedProfile?.name || '');
+  const [editAge, setEditAge] = useState(seedProfile?.age ? String(seedProfile.age) : '');
+  const [editArea, setEditArea] = useState(seedProfile?.area || '');
   const [loadError, setLoadError] = useState('');
 
   const isMountedRef = useRef(true);
@@ -79,6 +87,7 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
 
       if (profileRes?.data) {
         setProfile(profileRes.data);
+        if (typeof onCustomerUpdated === 'function') onCustomerUpdated(profileRes.data);
         setLoadError('');
         setEditName((prev) => prev || profileRes.data.name || '');
         setEditAge((prev) => prev || (profileRes.data.age ? String(profileRes.data.age) : ''));
@@ -94,6 +103,8 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
 
       if (subRes?.data) {
         setSubscriptionState(subRes.data);
+      } else {
+        setSubscriptionState((prev) => prev || { hasSubscription: false, subscription: null });
       }
     } catch (err) {
       console.warn('[PROFILE DATA ERROR]', err);
@@ -176,6 +187,7 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
         area: trimmedArea,
       };
       setProfile(updated);
+      if (typeof onCustomerUpdated === 'function') onCustomerUpdated(updated);
       setLoadError('');
       setEditModalVisible(false);
       setProfileSuccess('Profile updated successfully.');
@@ -277,6 +289,8 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
   const parsedCredit = rawCredit !== undefined && rawCredit !== null ? parseFloat(rawCredit) : 0;
   const userCreditBalance = hasActiveSub
     ? `₹${(Number.isFinite(parsedCredit) ? parsedCredit : 0).toLocaleString('en-IN')}`
+    : subscriptionState === null
+    ? 'Checking...'
     : 'No active pass';
 
   if (loading && !profile) {
@@ -334,6 +348,10 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
             <TouchableOpacity
               style={styles.backCircleBtn}
               onPress={() => {
+                if (onGoBack) {
+                  onGoBack('HOME');
+                  return;
+                }
                 const target =
                   routeParams?.returnTo && routeParams.returnTo !== 'PROFILE'
                     ? routeParams.returnTo
@@ -597,9 +615,13 @@ export default function ProfileScreen({ routeParams = {}, onNavigate, onLogout }
           <TouchableOpacity
             style={styles.menuRow}
             activeOpacity={0.7}
-            onPress={() => Linking.openURL('https://pondfish.in/terms').catch(() => {
-              Alert.alert('Terms & Conditions', 'Visit https://pondfish.in/terms to view our customer policy.');
-            })}
+            onPress={() => {
+              Alert.alert(
+                'PondFish Terms & Conditions',
+                '• Store Pickup Reservations are held for up to 48 hours from booking.\n• PondFish Club Plan credits are additive and redeemable on online bookings and counter bill scans within plan validity.\n• Quality & weight claims are covered under the 48-hour PondFish Guarantee.\n• Support: WhatsApp +91 98765 12345.',
+                [{ text: 'OK' }]
+              );
+            }}
             accessibilityRole="button"
             accessibilityLabel="Terms and conditions"
           >

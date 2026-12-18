@@ -44,7 +44,7 @@ function formatNotificationMessage(message) {
   );
 }
 
-export default function NotificationsScreen({ routeParams = {}, revision = 0, phoneAlerts, onNavigate }) {
+export default function NotificationsScreen({ routeParams = {}, revision = 0, phoneAlerts, onNavigate, onGoBack }) {
   const focusedId = routeParams.notificationId;
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [notifications, setNotifications] = useState([]);
@@ -142,12 +142,20 @@ export default function NotificationsScreen({ routeParams = {}, revision = 0, ph
 
     // Documented Deep Link Routing (CP-10 Spec Section 63)
     if (typeof onNavigate === 'function') {
+      const payload = item.data && typeof item.data === 'object' ? item.data : {};
       if (typeUpper === 'BOOKING') {
-        onNavigate('BOOKING_HISTORY', { returnTo: 'NOTIFICATIONS' });
+        if (payload.bookingId) {
+          onNavigate('BOOKING_CONFIRMATION', { bookingId: payload.bookingId, returnTo: 'NOTIFICATIONS' });
+        } else {
+          onNavigate('BOOKING_HISTORY', { returnTo: 'NOTIFICATIONS' });
+        }
       } else if (typeUpper === 'SUBSCRIPTION') {
         onNavigate('SUBSCRIPTION', { returnTo: 'NOTIFICATIONS' });
       } else if (typeUpper === 'DELIVERY') {
-        onNavigate('LIVE_TRACKING', { returnTo: 'NOTIFICATIONS' });
+        onNavigate('LIVE_TRACKING', {
+          journeyId: payload.journeyId || null,
+          returnTo: 'NOTIFICATIONS',
+        });
       }
     }
   }
@@ -213,10 +221,11 @@ export default function NotificationsScreen({ routeParams = {}, revision = 0, ph
 
   const renderNotificationCard = ({ item }) => {
     const isUnread = !item.read;
+    const isFocused = Boolean(focusedId && item.id === focusedId);
 
     return (
       <TouchableOpacity
-        style={[styles.card, isUnread && styles.cardUnread]}
+        style={[styles.card, isUnread && styles.cardUnread, isFocused && styles.cardFocused]}
         onPress={() => handleNotificationPress(item)}
         activeOpacity={0.7}
       >
@@ -247,10 +256,14 @@ export default function NotificationsScreen({ routeParams = {}, revision = 0, ph
         <TouchableOpacity
           style={styles.backButton}
           onPress={() => {
+            if (onGoBack) {
+              onGoBack('HOME');
+              return;
+            }
             const target =
               routeParams?.returnTo && routeParams.returnTo !== 'NOTIFICATIONS'
                 ? routeParams.returnTo
-                : 'PROFILE';
+                : 'HOME';
             if (onNavigate) onNavigate(target);
           }}
           activeOpacity={0.7}
@@ -500,6 +513,15 @@ const styles = StyleSheet.create({
   cardUnread: {
     borderColor: '#2583D8',
     backgroundColor: '#EBF4FC',
+  },
+  cardFocused: {
+    borderWidth: 2,
+    borderColor: '#0284C7',
+    shadowColor: '#0284C7',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.16,
+    shadowRadius: 6,
+    elevation: 3,
   },
   cardHeaderRow: {
     flexDirection: 'row',

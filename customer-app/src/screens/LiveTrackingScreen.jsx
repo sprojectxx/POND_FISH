@@ -27,7 +27,7 @@ function toFiniteNumber(value) {
   return Number.isFinite(num) ? num : null;
 }
 
-export default function LiveTrackingScreen({ routeParams = {}, onNavigate }) {
+export default function LiveTrackingScreen({ routeParams = {}, realtimeRevision = 0, onNavigate, onGoBack }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [trackingData, setTrackingData] = useState(null);
@@ -198,6 +198,24 @@ export default function LiveTrackingScreen({ routeParams = {}, onNavigate }) {
     };
   }, [fetchTracking, startPolling, stopPolling]);
 
+  useEffect(() => {
+    if (realtimeRevision > 0 && isMountedRef.current && appStateRef.current === 'active') {
+      fetchTracking(false, true);
+    }
+  }, [realtimeRevision, fetchTracking]);
+
+  const goBack = () => {
+    if (onGoBack) {
+      onGoBack('HOME');
+      return;
+    }
+    const target =
+      routeParams?.returnTo && routeParams.returnTo !== 'LIVE_TRACKING'
+        ? routeParams.returnTo
+        : 'HOME';
+    if (onNavigate) onNavigate(target);
+  };
+
   if (loading) {
     return (
       <View style={styles.centerContainer}>
@@ -214,7 +232,7 @@ export default function LiveTrackingScreen({ routeParams = {}, onNavigate }) {
         <StatusBar barStyle="dark-content" backgroundColor={colors.bgCard} />
         <View style={styles.header}>
           <TouchableOpacity
-            onPress={() => onNavigate && onNavigate('HOME')}
+            onPress={goBack}
             style={styles.backButton}
             activeOpacity={0.7}
             accessibilityRole="button"
@@ -266,7 +284,7 @@ export default function LiveTrackingScreen({ routeParams = {}, onNavigate }) {
       {/* Top App Header */}
       <View style={styles.header}>
         <TouchableOpacity
-          onPress={() => onNavigate && onNavigate('HOME')}
+          onPress={goBack}
           style={styles.backButton}
           activeOpacity={0.7}
           accessibilityRole="button"

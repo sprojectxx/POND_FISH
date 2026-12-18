@@ -39,7 +39,7 @@ function formatBillingPeriodSuffix(validityDays) {
   return `/ ${days}d`;
 }
 
-export default function SubscriptionScreen({ routeParams = {}, onNavigate }) {
+export default function SubscriptionScreen({ routeParams = {}, onNavigate, onGoBack }) {
   const scrollViewRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -415,6 +415,10 @@ export default function SubscriptionScreen({ routeParams = {}, onNavigate }) {
           <TouchableOpacity
             style={styles.backButton}
             onPress={() => {
+              if (onGoBack) {
+                onGoBack('HOME');
+                return;
+              }
               const target =
                 routeParams?.returnTo && routeParams.returnTo !== 'SUBSCRIPTION'
                   ? routeParams.returnTo
@@ -635,7 +639,7 @@ export default function SubscriptionScreen({ routeParams = {}, onNavigate }) {
 
           <TouchableOpacity
             style={styles.actionCard}
-            onPress={() => onNavigate && onNavigate('SCAN_BILL')}
+            onPress={() => onNavigate && onNavigate('SCAN_BILL', { returnTo: 'SUBSCRIPTION' })}
             activeOpacity={0.75}
           >
             <View style={styles.actionIconCircle}>
