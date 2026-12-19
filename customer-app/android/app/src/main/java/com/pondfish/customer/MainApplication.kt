@@ -13,6 +13,8 @@ import com.facebook.react.ReactPackage
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.load
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.facebook.react.defaults.DefaultReactNativeHost
+import com.facebook.react.modules.network.OkHttpClientFactory
+import com.facebook.react.modules.network.OkHttpClientProvider
 import com.facebook.soloader.SoLoader
 
 class MainApplication : Application(), ReactApplication {
@@ -48,6 +50,10 @@ class MainApplication : Application(), ReactApplication {
       }
       getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
+    // Persist fetched fish images & HTTP cacheables on device disk (50 MB)
+    OkHttpClientProvider.setOkHttpClientFactory(OkHttpClientFactory {
+      OkHttpClientProvider.createClientBuilder(applicationContext, 50 * 1024 * 1024).build()
+    })
     SoLoader.init(this, false)
     if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
       load()

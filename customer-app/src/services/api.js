@@ -4,7 +4,7 @@
  * Native fetch client connecting React Native to the Next.js backend.
  */
 
-import { getAuthTokens, getDeviceToken, saveDeviceToken, clearDeviceToken } from './auth-storage';
+import { getAuthTokens, saveAuthTokens, getDeviceToken, saveDeviceToken, clearDeviceToken } from './auth-storage';
 
 const DEFAULT_PRODUCTION_API_URL = 'https://pondfish.in';
 const DEFAULT_DEV_API_URL = 'http://127.0.0.1:3000';
@@ -37,6 +37,35 @@ export const DEFAULT_TIMEOUT_MS = 15000;
 let onUnauthorizedCallback = null;
 let lastRejectedToken = null;
 let lastRejectedTime = 0;
+let inFlightRefreshPromise = null;
+
+async function attemptSingleFlightRefresh(refreshToken) {
+  if (!refreshToken || typeof saveAuthTokens !== 'function') return null;
+  if (inFlightRefreshPromise) return inFlightRefreshPromise;
+
+  inFlightRefreshPromise = (async () => {
+    try {
+      const resp = await fetch(`${API_BASE_URL}/api/v1/customer/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      });
+      if (!resp.ok) return null;
+      const json = await resp.json().catch(() => null);
+      const nextToken = json?.data?.token;
+      if (!json?.success || !nextToken) return null;
+      const nextRefresh = json?.data?.refreshToken || refreshToken;
+      await saveAuthTokens(nextToken, nextRefresh);
+      return { token: nextToken, refreshToken: nextRefresh };
+    } catch {
+      return null;
+    } finally {
+      inFlightRefreshPromise = null;
+    }
+  })();
+
+  return inFlightRefreshPromise;
+}
 
 export function setUnauthorizedHandler(callback) {
   onUnauthorizedCallback = callback;
@@ -802,8 +831,37 @@ async function executeNetworkRequest({
     err.status = response.status;
     err.details = json?.error?.details || [];
 
-    const isAuthEndpoint = !endpoint.includes('/auth/send-otp') && !endpoint.includes('/auth/verify-otp');
+    const isAuthEndpoint =
+      !endpoint.includes('/auth/send-otp') &&
+      !endpoint.includes('/auth/verify-otp') &&
+      !endpoint.includes('/auth/refresh');
     const shouldNotifyUnauthorized = isAuthEndpoint && !options.skipUnauthorizedHandler;
+
+    if (response.status === 401 && shouldNotifyUnauthorized && !options._hasRefreshed && requestToken) {
+      try {
+        const stored = typeof getAuthTokens === 'function' ? await getAuthTokens().catch(() => null) : null;
+        if (stored?.refreshToken && stored.token === requestToken) {
+          const refreshed = await attemptSingleFlightRefresh(stored.refreshToken);
+          if (refreshed?.token) {
+            return await executeNetworkRequest({
+              url,
+              endpoint,
+              method,
+              headers: {
+                ...headers,
+                Authorization: `Bearer ${refreshed.token}`,
+              },
+              requestToken: refreshed.token,
+              effectiveTimeoutMs,
+              options: { ...options, _hasRefreshed: true },
+              controller,
+              callerSignal,
+            });
+          }
+        }
+      } catch (_) {}
+    }
+
     if (response.status === 401 && shouldNotifyUnauthorized) {
       clearResponseCache();
       const now = Date.now();
@@ -1327,6 +1385,18 @@ export const api = {
       ...options,
       method: 'POST',
       body: JSON.stringify({ mobileNumber, otp }),
+    });
+  },
+
+  /**
+   * Refresh expired access token using stored refresh token
+   * POST /api/v1/customer/auth/refresh
+   */
+  async refreshSession(refreshToken, options = {}) {
+    return request('/api/v1/customer/auth/refresh', {
+      ...options,
+      method: 'POST',
+      body: JSON.stringify({ refreshToken }),
     });
   },
 

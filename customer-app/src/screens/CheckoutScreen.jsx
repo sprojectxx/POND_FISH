@@ -18,6 +18,7 @@ import {
   Platform,
 } from 'react-native';
 import { api } from '../services/api';
+import { invalidateCachedSnapshot, getLastSessionSummary } from '../services/device-cache';
 import { Support } from '../theme/tokens';
 import OptimizedFishImage from '../components/OptimizedFishImage';
 import RazorpayCheckout from 'react-native-razorpay';
@@ -175,6 +176,21 @@ export default function CheckoutScreen({ routeParams = {}, onNavigate, onGoBack,
 
       const res = await api.createBooking(paymentVerification);
       if (!isMountedRef.current) return;
+
+      if (typeof getLastSessionSummary === 'function' && typeof invalidateCachedSnapshot === 'function') {
+        getLastSessionSummary()
+          .then((s) => {
+            if (s?.id) {
+              return Promise.all([
+                invalidateCachedSnapshot(s.id, 'bookings'),
+                invalidateCachedSnapshot(s.id, 'subscription'),
+                invalidateCachedSnapshot(s.id, 'fish_catalogue'),
+              ]);
+            }
+            return null;
+          })
+          .catch(() => {});
+      }
 
       if (onCartUpdated) {
         onCartUpdated({

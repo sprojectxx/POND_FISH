@@ -24,6 +24,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { api } from '../services/api';
+import { invalidateCachedSnapshot, getLastSessionSummary } from '../services/device-cache';
 import OptimizedFishImage from '../components/OptimizedFishImage';
 import ErrorStateView from '../components/ErrorStateView';
 import { generateQrMatrix } from '../utils/qr-matrix';
@@ -213,6 +214,20 @@ export default function BookingConfirmationScreen({ routeParams = {}, onNavigate
                 ...(res?.data || {}),
                 status: 'CANCELLED',
               }));
+              if (typeof getLastSessionSummary === 'function' && typeof invalidateCachedSnapshot === 'function') {
+                getLastSessionSummary()
+                  .then((s) => {
+                    if (s?.id) {
+                      return Promise.all([
+                        invalidateCachedSnapshot(s.id, 'bookings'),
+                        invalidateCachedSnapshot(s.id, 'subscription'),
+                        invalidateCachedSnapshot(s.id, 'fish_catalogue'),
+                      ]);
+                    }
+                    return null;
+                  })
+                  .catch(() => {});
+              }
               Alert.alert('Reservation Cancelled', 'Your booking reservation has been cancelled.');
             } catch (err) {
               if (!isMountedRef.current) return;

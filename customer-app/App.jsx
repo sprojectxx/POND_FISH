@@ -76,6 +76,7 @@ import { pushNavigationEntry, popNavigationEntry } from './src/utils/navigation-
 import { executeSessionLogout } from './src/utils/session-controller';
 import { resetPhoneAlertToken, usePhoneAlerts } from './src/services/phone-alerts';
 import { useCustomerRealtime } from './src/services/realtime-client';
+import { clearCustomerDeviceCache, setLastSessionSummary } from './src/services/device-cache';
 
 function resolveNotificationTarget(alertData) {
   if (!alertData || typeof alertData !== 'object') return { screen: 'NOTIFICATIONS', params: {} };
@@ -102,6 +103,9 @@ function resolveNotificationTarget(alertData) {
   return null;
 }
 
+const PERSISTENT_TAB_SCREENS = ['HOME', 'BOOKING_HISTORY', 'PROFILE', 'LIVE_TRACKING'];
+const EMPTY_TAB_PARAMS = {};
+
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState('SPLASH');
   const [screenParams, setScreenParams] = useState({});
@@ -112,6 +116,7 @@ export default function App() {
   const isLoggingOutRef = useRef(false);
   const activeSessionIdRef = useRef(1);
   const navStackRef = useRef([{ screen: 'SPLASH', params: {} }]);
+  const visitedTabsRef = useRef({});
   const [notificationToOpen, setNotificationToOpen] = useState(null);
   const [inboxRevision, setInboxRevision] = useState(0);
   const [realtimeRevision, setRealtimeRevision] = useState(0);
@@ -159,6 +164,9 @@ export default function App() {
     }
     navStackRef.current = rootStack;
     const top = rootStack[rootStack.length - 1];
+    if (PERSISTENT_TAB_SCREENS.includes(top.screen)) {
+      visitedTabsRef.current[top.screen] = true;
+    }
     setScreenParams(top.params || {});
     setCurrentScreen(top.screen);
     setInboxRevision((revision) => revision + 1);
@@ -263,7 +271,11 @@ export default function App() {
       },
       onSessionInvalidated: () => {
         activeSessionIdRef.current += 1;
+        visitedTabsRef.current = {};
         setCustomerProfile(null);
+        if (typeof clearCustomerDeviceCache === 'function') {
+          clearCustomerDeviceCache().catch(() => {});
+        }
         // Invalidation ownership is centralized in executeSessionLogout via apiClient.resetSession().
         // Retained string markers for static test compatibility: api.clearInFlightRequests() and api.clearResponseCache().
       },
@@ -321,6 +333,9 @@ export default function App() {
       : [{ screen: 'HOME', params: {} }];
     navStackRef.current = safe;
     const top = safe[safe.length - 1];
+    if (PERSISTENT_TAB_SCREENS.includes(top.screen)) {
+      visitedTabsRef.current[top.screen] = true;
+    }
     setScreenParams(top.params || {});
     setCurrentScreen(top.screen);
   }, []);
@@ -354,7 +369,13 @@ export default function App() {
     const { __isTabRoot = false, __replaceTop = false, ...cleanParams } = params || {};
 
     if (cleanParams.customer && typeof cleanParams.customer === 'object') {
-      setCustomerProfile((prev) => ({ ...(prev || {}), ...cleanParams.customer }));
+      setCustomerProfile((prev) => {
+        const merged = { ...(prev || {}), ...cleanParams.customer };
+        if (typeof setLastSessionSummary === 'function') {
+          setLastSessionSummary(merged).catch(() => {});
+        }
+        return merged;
+      });
     }
 
     const decision = resolveNavigationDecision(
@@ -385,6 +406,10 @@ export default function App() {
 
     if (decision.nextIsAuthenticated && !isAuthenticated) {
       setIsAuthenticated(true);
+    }
+
+    if (decision.nextScreen === 'BOOKING_CONFIRMATION' && currentScreen === 'CHECKOUT') {
+      setRealtimeRevision((revision) => revision + 1);
     }
 
     const nextStack = pushNavigationEntry(navStackRef.current, decision.nextScreen, cleanParams, {
@@ -491,7 +516,11 @@ export default function App() {
 
       <View style={styles.screenContainer}>
         {currentScreen === 'SPLASH' && (
-          <SplashScreen onNavigate={handleNavigate} />
+          <SplashScreen
+            onNavigate={handleNavigate}
+            onBackgroundProfileSynced={setCustomerProfile}
+            onBackgroundSessionInvalidated={(rejectedToken) => handleLogout(rejectedToken || null)}
+          />
         )}
 
         {currentScreen === 'LOGOUT_IN_PROGRESS' && (
@@ -557,27 +586,31 @@ export default function App() {
           />
         )}
 
-        {currentScreen === 'PROFILE' && (
-          <ProfileScreen
-            routeParams={screenParams}
-            customerProfile={customerProfile}
-            onCustomerUpdated={setCustomerProfile}
-            onNavigate={handleNavigate}
-            onGoBack={handleGoBack}
-            onLogout={handleLogout}
-          />
+        {isAuthenticated && isProfileComplete && (currentScreen === 'PROFILE' || visitedTabsRef.current.PROFILE) && (
+          <View style={currentScreen === 'PROFILE' ? styles.activeTab : styles.hiddenTab}>
+            <ProfileScreen
+              routeParams={currentScreen === 'PROFILE' ? screenParams : EMPTY_TAB_PARAMS}
+              customerProfile={customerProfile}
+              onCustomerUpdated={setCustomerProfile}
+              onNavigate={handleNavigate}
+              onGoBack={handleGoBack}
+              onLogout={handleLogout}
+            />
+          </View>
         )}
 
-        {currentScreen === 'HOME' && (
-          <HomeScreen
-            routeParams={screenParams}
-            customerProfile={customerProfile}
-            onCustomerUpdated={setCustomerProfile}
-            onNavigate={handleNavigate}
-            cartCount={cartCount}
-            cartSummary={cartSummary}
-            onCartUpdated={handleCartUpdated}
-          />
+        {isAuthenticated && isProfileComplete && (currentScreen === 'HOME' || visitedTabsRef.current.HOME) && (
+          <View style={currentScreen === 'HOME' ? styles.activeTab : styles.hiddenTab}>
+            <HomeScreen
+              routeParams={currentScreen === 'HOME' ? screenParams : EMPTY_TAB_PARAMS}
+              customerProfile={customerProfile}
+              onCustomerUpdated={setCustomerProfile}
+              onNavigate={handleNavigate}
+              cartCount={cartCount}
+              cartSummary={cartSummary}
+              onCartUpdated={handleCartUpdated}
+            />
+          </View>
         )}
 
         {currentScreen === 'FISH_DETAILS' && (
@@ -616,13 +649,15 @@ export default function App() {
           />
         )}
 
-        {currentScreen === 'BOOKING_HISTORY' && (
-          <BookingHistoryScreen
-            routeParams={screenParams}
-            realtimeRevision={realtimeRevision}
-            onNavigate={handleNavigate}
-            onGoBack={handleGoBack}
-          />
+        {isAuthenticated && isProfileComplete && (currentScreen === 'BOOKING_HISTORY' || visitedTabsRef.current.BOOKING_HISTORY) && (
+          <View style={currentScreen === 'BOOKING_HISTORY' ? styles.activeTab : styles.hiddenTab}>
+            <BookingHistoryScreen
+              routeParams={currentScreen === 'BOOKING_HISTORY' ? screenParams : EMPTY_TAB_PARAMS}
+              realtimeRevision={realtimeRevision}
+              onNavigate={handleNavigate}
+              onGoBack={handleGoBack}
+            />
+          </View>
         )}
 
         {currentScreen === 'SUBSCRIPTION' && (
@@ -675,13 +710,16 @@ export default function App() {
           />
         )}
 
-        {currentScreen === 'LIVE_TRACKING' && (
-          <LiveTrackingScreen
-            routeParams={screenParams}
-            realtimeRevision={realtimeRevision}
-            onNavigate={handleNavigate}
-            onGoBack={handleGoBack}
-          />
+        {isAuthenticated && isProfileComplete && (currentScreen === 'LIVE_TRACKING' || visitedTabsRef.current.LIVE_TRACKING) && (
+          <View style={currentScreen === 'LIVE_TRACKING' ? styles.activeTab : styles.hiddenTab}>
+            <LiveTrackingScreen
+              routeParams={currentScreen === 'LIVE_TRACKING' ? screenParams : EMPTY_TAB_PARAMS}
+              realtimeRevision={realtimeRevision}
+              isTabActive={currentScreen === 'LIVE_TRACKING'}
+              onNavigate={handleNavigate}
+              onGoBack={handleGoBack}
+            />
+          </View>
         )}
       </View>
 
@@ -793,6 +831,12 @@ const styles = StyleSheet.create({
   screenContainer: {
     flex: 1,
     backgroundColor: '#F8FAFC',
+  },
+  activeTab: {
+    flex: 1,
+  },
+  hiddenTab: {
+    display: 'none',
   },
   bottomNavWrapper: {
     backgroundColor: '#FFFFFF',

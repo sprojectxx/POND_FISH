@@ -29,6 +29,13 @@ import {
 } from 'react-native';
 import { api } from '../services/api';
 import { clearAuthTokens, getDeviceToken } from '../services/auth-storage';
+import {
+  CACHE_TTLS,
+  readCachedSnapshot,
+  writeCachedSnapshot,
+  getLastSessionSummary,
+  setLastSessionSummary,
+} from '../services/device-cache';
 
 const SUPPORT_WHATSAPP_DIGITS = '919876512345';
 const SUPPORT_WHATSAPP_DISPLAY = '+91 98765 12345';
@@ -71,12 +78,41 @@ export default function ProfileScreen({
     routeCustomerRef.current = routeParams?.customer || null;
   }, [routeParams?.customer]);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (isRefresh = false) => {
     const seq = ++requestSeqRef.current;
+    const scopeId =
+      customerProfile?.id ||
+      routeCustomerRef.current?.id ||
+      (typeof getLastSessionSummary === 'function' ? (await getLastSessionSummary())?.id : null) ||
+      null;
+
+    if (!isRefresh && scopeId && typeof readCachedSnapshot === 'function') {
+      const [cachedProfile, cachedSub] = await Promise.all([
+        readCachedSnapshot(scopeId, 'profile', CACHE_TTLS.profile),
+        readCachedSnapshot(scopeId, 'subscription', CACHE_TTLS.subscription),
+      ]);
+      if (!isMountedRef.current || seq !== requestSeqRef.current) return;
+
+      if (cachedProfile?.data) {
+        setProfile(cachedProfile.data);
+        setLoadError('');
+        setEditName((prev) => prev || cachedProfile.data.name || '');
+        setEditAge((prev) => prev || (cachedProfile.data.age ? String(cachedProfile.data.age) : ''));
+        setEditArea((prev) => prev || cachedProfile.data.area || '');
+        setLoading(false);
+      }
+      if (cachedSub?.data) {
+        setSubscriptionState(cachedSub.data);
+      }
+      if (cachedProfile?.isFresh && cachedSub?.isFresh) {
+        return;
+      }
+    }
+
     try {
       let profileErr = null;
       const [profileRes, subRes] = await Promise.all([
-        api.getProfile().catch((err) => {
+        api.getProfile(null, isRefresh ? { bypassCache: true } : {}).catch((err) => {
           profileErr = err;
           return null;
         }),
@@ -87,6 +123,13 @@ export default function ProfileScreen({
 
       if (profileRes?.data) {
         setProfile(profileRes.data);
+        const persistId = profileRes.data.id || scopeId;
+        if (persistId && typeof writeCachedSnapshot === 'function') {
+          writeCachedSnapshot(persistId, 'profile', profileRes.data).catch(() => {});
+        }
+        if (typeof setLastSessionSummary === 'function') {
+          setLastSessionSummary(profileRes.data).catch(() => {});
+        }
         if (typeof onCustomerUpdated === 'function') onCustomerUpdated(profileRes.data);
         setLoadError('');
         setEditName((prev) => prev || profileRes.data.name || '');
@@ -103,6 +146,10 @@ export default function ProfileScreen({
 
       if (subRes?.data) {
         setSubscriptionState(subRes.data);
+        const persistId = profileRes?.data?.id || scopeId;
+        if (persistId && typeof writeCachedSnapshot === 'function') {
+          writeCachedSnapshot(persistId, 'subscription', subRes.data).catch(() => {});
+        }
       } else {
         setSubscriptionState((prev) => prev || { hasSubscription: false, subscription: null });
       }
@@ -117,7 +164,7 @@ export default function ProfileScreen({
         setRefreshing(false);
       }
     }
-  }, []);
+  }, [customerProfile?.id]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -133,7 +180,7 @@ export default function ProfileScreen({
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
-    loadData();
+    loadData(true);
   }, [loadData]);
 
   const openEditModal = () => {
@@ -187,6 +234,14 @@ export default function ProfileScreen({
         area: trimmedArea,
       };
       setProfile(updated);
+      if (updated?.id) {
+        if (typeof writeCachedSnapshot === 'function') {
+          writeCachedSnapshot(updated.id, 'profile', updated).catch(() => {});
+        }
+        if (typeof setLastSessionSummary === 'function') {
+          setLastSessionSummary(updated).catch(() => {});
+        }
+      }
       if (typeof onCustomerUpdated === 'function') onCustomerUpdated(updated);
       setLoadError('');
       setEditModalVisible(false);
@@ -219,7 +274,7 @@ export default function ProfileScreen({
     try {
       const deviceToken = await getDeviceToken().catch(() => null);
       if (deviceToken) {
-        await api.unregisterDeviceToken(deviceToken).catch(() => {});
+        await api.unregisterDeviceToken(deviceToken).catch(() => { });
       }
     } catch (_e) {
       // Do not block logout if device token unregistration fails
@@ -290,8 +345,8 @@ export default function ProfileScreen({
   const userCreditBalance = hasActiveSub
     ? `₹${(Number.isFinite(parsedCredit) ? parsedCredit : 0).toLocaleString('en-IN')}`
     : subscriptionState === null
-    ? 'Checking...'
-    : 'No active pass';
+      ? 'Checking...'
+      : 'No active pass';
 
   if (loading && !profile) {
     return (

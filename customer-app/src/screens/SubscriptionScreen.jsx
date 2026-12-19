@@ -22,6 +22,13 @@ import {
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { api } from '../services/api';
+import {
+  CACHE_TTLS,
+  readCachedSnapshot,
+  writeCachedSnapshot,
+  invalidateCachedSnapshot,
+  getLastSessionSummary,
+} from '../services/device-cache';
 import RazorpayCheckout from 'react-native-razorpay';
 import {
   buildRazorpayCheckoutOptions,
@@ -103,6 +110,27 @@ export default function SubscriptionScreen({ routeParams = {}, onNavigate, onGoB
 
   const loadData = useCallback(async (isRefresh = false) => {
     const currentSeq = ++requestSeqRef.current;
+    const scopeId = typeof getLastSessionSummary === 'function' ? (await getLastSessionSummary())?.id : null;
+
+    if (!isRefresh && scopeId && typeof readCachedSnapshot === 'function') {
+      const [cachedSub, cachedPlans] = await Promise.all([
+        readCachedSnapshot(scopeId, 'subscription', CACHE_TTLS.subscription),
+        readCachedSnapshot(scopeId, 'subscription_plans', CACHE_TTLS.categories),
+      ]);
+      if (!isMountedRef.current || currentSeq !== requestSeqRef.current) return;
+
+      if (cachedSub?.data && Array.isArray(cachedPlans?.data)) {
+        setSubscriptionState(cachedSub.data);
+        setPlans(cachedPlans.data);
+        setLoading(false);
+        setError(null);
+        if (cachedSub.isFresh && cachedPlans.isFresh) {
+          fetchLedger();
+          return;
+        }
+      }
+    }
+
     try {
       if (isMountedRef.current && currentSeq === requestSeqRef.current) {
         setError(null);
@@ -121,6 +149,10 @@ export default function SubscriptionScreen({ routeParams = {}, onNavigate, onGoB
 
       setSubscriptionState(subData);
       setPlans(plansData);
+      if (scopeId && typeof writeCachedSnapshot === 'function') {
+        writeCachedSnapshot(scopeId, 'subscription', subData).catch(() => {});
+        writeCachedSnapshot(scopeId, 'subscription_plans', plansData).catch(() => {});
+      }
 
       // Fetch authentic customer credit ledger
       await fetchLedger();
@@ -252,6 +284,11 @@ export default function SubscriptionScreen({ routeParams = {}, onNavigate, onGoB
         setPurchaseModalVisible(false);
         const activatedTitle = selectedPlan.title;
         setSelectedPlan(null);
+        if (typeof getLastSessionSummary === 'function' && typeof invalidateCachedSnapshot === 'function') {
+          getLastSessionSummary()
+            .then((s) => (s?.id ? invalidateCachedSnapshot(s.id, 'subscription') : null))
+            .catch(() => {});
+        }
         await loadData(true);
         Alert.alert(
           'Subscription Activated!',

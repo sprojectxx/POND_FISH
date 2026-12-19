@@ -55,6 +55,7 @@ dependencies {
     implementation project(":react-native-keychain")
     implementation project(":react-native-razorpay")
     implementation project(":react-native-image-picker")
+    implementation project(":react-native-async-storage_async-storage")
 }
 
 apply plugin: "com.google.gms.google-services"

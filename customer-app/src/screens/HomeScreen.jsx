@@ -30,6 +30,12 @@ import {
 } from 'react-native';
 import { Colors } from '../theme/tokens';
 import { api } from '../services/api';
+import {
+  CACHE_TTLS,
+  readCachedSnapshot,
+  writeCachedSnapshot,
+  getLastSessionSummary,
+} from '../services/device-cache';
 import LoadingSkeleton from '../components/LoadingSkeleton';
 import EmptyStateView from '../components/EmptyStateView';
 import ErrorStateView from '../components/ErrorStateView';
@@ -70,6 +76,8 @@ export async function fetchHomeDataOrchestrated({
   requestSeqRef,
   isRefresh = false,
   existingCategories = null,
+  cacheScopeId = null,
+  silentRefresh = false,
 }) {
   if (abortControllerRef.current) {
     abortControllerRef.current.abort();
@@ -81,7 +89,7 @@ export async function fetchHomeDataOrchestrated({
 
   if (isRefresh) {
     setRefreshing(true);
-  } else {
+  } else if (!silentRefresh) {
     setLoading(true);
     setError(null);
   }
@@ -91,7 +99,11 @@ export async function fetchHomeDataOrchestrated({
   const fishPromise = apiClient.getFish({}, { signal })
     .then((res) => {
       if (!isMountedRef.current || currentSeq !== requestSeqRef.current) return;
-      setFishList(res.data || []);
+      const items = res.data || [];
+      setFishList(items);
+      if (cacheScopeId && typeof writeCachedSnapshot === 'function') {
+        writeCachedSnapshot(cacheScopeId, 'fish_catalogue', items).catch(() => {});
+      }
       setError(null);
       setLoading(false);
     })
@@ -117,7 +129,11 @@ export async function fetchHomeDataOrchestrated({
     : apiClient.getCategories({ signal, bypassCache: isRefresh })
         .then((res) => {
           if (!isMountedRef.current || currentSeq !== requestSeqRef.current) return;
-          setCategories(res.data || []);
+          const cats = res.data || [];
+          setCategories(cats);
+          if (cacheScopeId && typeof writeCachedSnapshot === 'function') {
+            writeCachedSnapshot(cacheScopeId, 'categories', cats).catch(() => {});
+          }
         })
         .catch((err) => {
           if (err.code !== 'API_ABORTED') {
@@ -129,6 +145,9 @@ export async function fetchHomeDataOrchestrated({
     .then((res) => {
       if (!isMountedRef.current || currentSeq !== requestSeqRef.current) return;
       setSubData(res.data || null);
+      if (cacheScopeId && res.data && typeof writeCachedSnapshot === 'function') {
+        writeCachedSnapshot(cacheScopeId, 'subscription', res.data).catch(() => {});
+      }
     })
     .catch((err) => {
       if (err.code !== 'API_ABORTED') {
@@ -152,6 +171,9 @@ export async function fetchHomeDataOrchestrated({
       if (!isMountedRef.current || currentSeq !== requestSeqRef.current) return;
       if (res.data) {
         setCustomer(res.data);
+        if (cacheScopeId && typeof writeCachedSnapshot === 'function') {
+          writeCachedSnapshot(cacheScopeId, 'profile', res.data).catch(() => {});
+        }
       }
     })
     .catch((err) => {
@@ -250,6 +272,42 @@ export default function HomeScreen({
   }, [onCustomerUpdated]);
 
   const loadAllData = useCallback(async (isRefresh = false) => {
+    const scopeId =
+      customerProfile?.id ||
+      routeParams?.customer?.id ||
+      (typeof getLastSessionSummary === 'function' ? (await getLastSessionSummary())?.id : null) ||
+      null;
+
+    let hasCachedFish = false;
+    if (!isRefresh && scopeId && typeof readCachedSnapshot === 'function') {
+      const [cachedFish, cachedCats, cachedSub, cachedProf] = await Promise.all([
+        readCachedSnapshot(scopeId, 'fish_catalogue', CACHE_TTLS.fish_catalogue),
+        readCachedSnapshot(scopeId, 'categories', CACHE_TTLS.categories),
+        readCachedSnapshot(scopeId, 'subscription', CACHE_TTLS.subscription),
+        readCachedSnapshot(scopeId, 'profile', CACHE_TTLS.profile),
+      ]);
+      if (!isMountedRef.current) return null;
+
+      if (Array.isArray(cachedFish?.data) && cachedFish.data.length > 0) {
+        hasCachedFish = true;
+        setFishList(cachedFish.data);
+        setLoading(false);
+        setError(null);
+      }
+      if (Array.isArray(cachedCats?.data) && cachedCats.data.length > 0) {
+        setCategories(cachedCats.data);
+      }
+      if (cachedSub?.data) {
+        setSubData(cachedSub.data);
+      }
+      if (cachedProf?.data) {
+        handleProfileSynced(cachedProf.data);
+      }
+      if (cachedFish?.isFresh && hasCachedFish && cachedSub?.isFresh) {
+        return null;
+      }
+    }
+
     return fetchHomeDataOrchestrated({
       apiClient: api,
       setFishList,
@@ -265,8 +323,10 @@ export default function HomeScreen({
       requestSeqRef,
       isRefresh,
       existingCategories: categoriesRef.current,
+      cacheScopeId: scopeId,
+      silentRefresh: hasCachedFish,
     });
-  }, [handleProfileSynced]);
+  }, [handleProfileSynced, customerProfile?.id, routeParams?.customer?.id]);
 
   useEffect(() => {
     loadAllData();

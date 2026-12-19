@@ -44,6 +44,28 @@ function enqueueStorageMutation(operation) {
   return next;
 }
 
+async function setKeystoreCredentialWithFallback(username, secret, service) {
+  try {
+    return await Keychain.setGenericPassword(username, secret, {
+      service,
+      securityLevel: Keychain.SECURITY_LEVEL.SECURE_HARDWARE,
+      storage: Keychain.STORAGE_TYPE.KEYSTORE,
+    });
+  } catch (hwErr) {
+    const msg = String(hwErr?.message || '').toLowerCase();
+    const hasFallbackLevel = Keychain.SECURITY_LEVEL && Keychain.SECURITY_LEVEL.ANY !== undefined;
+    if (!hasFallbackLevel || (!msg.includes('hardware') && !msg.includes('strongbox') && !msg.includes('security'))) {
+      throw hwErr;
+    }
+    console.warn('[AUTH STORAGE] Hardware Keystore unavailable; using software Keystore fallback');
+    return await Keychain.setGenericPassword(username, secret, {
+      service,
+      securityLevel: Keychain.SECURITY_LEVEL.ANY,
+      ...(Keychain.ACCESSIBLE?.AFTER_FIRST_UNLOCK ? { accessible: Keychain.ACCESSIBLE.AFTER_FIRST_UNLOCK } : {}),
+    });
+  }
+}
+
 /**
  * Save authentication token and optional refresh token securely to Android Keystore.
  * Serialized through storageMutationQueue.
@@ -77,11 +99,11 @@ export async function saveAuthTokens(token, refreshToken = '') {
       throw new Error(`Cannot save credentials: old tombstone is not confirmed absent (status: ${tombstoneCheck.status})`);
     }
 
-    const setRes = await Keychain.setGenericPassword('authToken', JSON.stringify({ token, refreshToken }), {
-      service: AUTH_SERVICE_KEY,
-      securityLevel: Keychain.SECURITY_LEVEL.SECURE_HARDWARE,
-      storage: Keychain.STORAGE_TYPE.KEYSTORE,
-    });
+    const setRes = await setKeystoreCredentialWithFallback(
+      'authToken',
+      JSON.stringify({ token, refreshToken }),
+      AUTH_SERVICE_KEY
+    );
     if (setRes === false) {
       throw new Error('Failed to persist authentication credentials to Keystore (returned false)');
     }
@@ -296,11 +318,11 @@ export async function saveDeviceToken(deviceToken) {
   const trimmed = deviceToken.trim();
   return enqueueStorageMutation(async () => {
     try {
-      const setRes = await Keychain.setGenericPassword('deviceToken', trimmed, {
-        service: DEVICE_TOKEN_SERVICE_KEY,
-        securityLevel: Keychain.SECURITY_LEVEL.SECURE_HARDWARE,
-        storage: Keychain.STORAGE_TYPE.KEYSTORE,
-      });
+      const setRes = await setKeystoreCredentialWithFallback(
+        'deviceToken',
+        trimmed,
+        DEVICE_TOKEN_SERVICE_KEY
+      );
       if (setRes === false) {
         return false;
       }

@@ -13,6 +13,49 @@
  * 7. Enforces concurrency protection (isCheckingRef) and unmount protection (isMountedRef).
  */
 
+function decodeBase64Url(str) {
+  const normalized = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+  const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+  if (typeof Buffer === 'function') {
+    return Buffer.from(padded, 'base64').toString('utf8');
+  }
+  if (typeof atob === 'function') {
+    return atob(padded);
+  }
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let out = '';
+  let buffer = 0;
+  let bits = 0;
+  for (let i = 0; i < padded.length; i++) {
+    const ch = padded[i];
+    if (ch === '=') break;
+    const val = alphabet.indexOf(ch);
+    if (val === -1) continue;
+    buffer = (buffer << 6) | val;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out += String.fromCharCode((buffer >> bits) & 0xff);
+    }
+  }
+  return out;
+}
+
+function isJwtUnexpired(token) {
+  if (!token || typeof token !== 'string') return false;
+  const parts = token.split('.');
+  if (parts.length !== 3) return true;
+  try {
+    const payload = JSON.parse(decodeBase64Url(parts[1]));
+    if (payload && typeof payload.exp === 'number') {
+      return payload.exp * 1000 > Date.now() + 15000;
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
 async function orchestrateStartupSession({
   getAuthTokens,
   clearAuthTokens,
@@ -23,6 +66,10 @@ async function orchestrateStartupSession({
   setError,
   isCheckingRef,
   isMountedRef,
+  getCachedProfile = null,
+  saveAuthTokens = null,
+  onBackgroundProfileSynced = null,
+  onBackgroundSessionInvalidated = null,
 }) {
   // Prevent duplicate concurrent execution
   if (isCheckingRef?.current) {
@@ -117,6 +164,58 @@ async function orchestrateStartupSession({
         onNavigate('PHONE_AUTH');
       }
       return { destination: 'PHONE_AUTH' };
+    }
+
+    // Optimistic startup path when caller supplies a cached customer summary and JWT is unexpired:
+    // Enter HOME immediately and validate/refresh silently in background without blocking on splash.
+    if (typeof getCachedProfile === 'function' && isJwtUnexpired(stored.token)) {
+      const cachedProfile = await Promise.resolve(getCachedProfile()).catch(() => null);
+      if (isMountedRef && !isMountedRef.current) {
+        return null;
+      }
+      if (cachedProfile && cachedProfile.id && cachedProfile.isProfileComplete) {
+        if (typeof onNavigate === 'function') {
+          onNavigate('HOME', { customer: cachedProfile, token: stored.token, __fromCache: true });
+        }
+        if (isCheckingRef) {
+          isCheckingRef.current = false;
+        }
+
+        // Silent background validation: keeps session alive offline; only logs out on confirmed 401
+        Promise.resolve()
+          .then(() => apiClient.getProfile(stored.token, { skipUnauthorizedHandler: true }))
+          .then((response) => {
+            if (response?.data && typeof onBackgroundProfileSynced === 'function') {
+              onBackgroundProfileSynced(response.data);
+            }
+          })
+          .catch(async (bgErr) => {
+            if (bgErr?.status === 401) {
+              if (stored.refreshToken && typeof apiClient?.refreshSession === 'function') {
+                try {
+                  const refRes = await apiClient.refreshSession(stored.refreshToken, { skipUnauthorizedHandler: true });
+                  if (refRes?.success && refRes?.data?.token) {
+                    if (typeof saveAuthTokens === 'function') {
+                      await saveAuthTokens(refRes.data.token, refRes.data.refreshToken || stored.refreshToken).catch(() => {});
+                    }
+                    if (typeof onBackgroundProfileSynced === 'function' && refRes.data.customer) {
+                      onBackgroundProfileSynced(refRes.data.customer);
+                    }
+                    return;
+                  }
+                } catch (_) {}
+              }
+              try {
+                const didClear = typeof clearAuthTokens === 'function' ? await clearAuthTokens(stored.token) : false;
+                if (didClear && typeof onBackgroundSessionInvalidated === 'function') {
+                  onBackgroundSessionInvalidated(stored.token);
+                }
+              } catch (_) {}
+            }
+          });
+
+        return { destination: 'HOME', customer: cachedProfile, token: stored.token, optimistic: true };
+      }
     }
 
     // 2. Validate session with PondFish backend
@@ -222,4 +321,5 @@ async function orchestrateStartupSession({
 
 module.exports = {
   orchestrateStartupSession,
+  isJwtUnexpired,
 };

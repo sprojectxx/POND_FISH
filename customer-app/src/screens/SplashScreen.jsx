@@ -15,11 +15,12 @@ import {
   Image,
 } from 'react-native';
 import { colors } from '../theme/colors';
-import { getAuthTokens, clearAuthTokens, isLogoutPending, getLogoutPendingStatus } from '../services/auth-storage';
+import { getAuthTokens, saveAuthTokens, clearAuthTokens, isLogoutPending, getLogoutPendingStatus } from '../services/auth-storage';
+import { getLastSessionSummary, setLastSessionSummary } from '../services/device-cache';
 import { api } from '../services/api';
 import { orchestrateStartupSession } from '../utils/startup-session';
 
-export default function SplashScreen({ onNavigate }) {
+export default function SplashScreen({ onNavigate, onBackgroundProfileSynced, onBackgroundSessionInvalidated }) {
   const [error, setError] = useState(null);
   const isCheckingRef = useRef(false);
   const isMountedRef = useRef(true);
@@ -35,6 +36,17 @@ export default function SplashScreen({ onNavigate }) {
       setError,
       isCheckingRef,
       isMountedRef,
+      getCachedProfile: typeof getLastSessionSummary === 'function' ? getLastSessionSummary : null,
+      saveAuthTokens: typeof saveAuthTokens === 'function' ? saveAuthTokens : null,
+      onBackgroundProfileSynced: (freshCustomer) => {
+        if (typeof setLastSessionSummary === 'function') {
+          setLastSessionSummary(freshCustomer).catch(() => {});
+        }
+        if (typeof onBackgroundProfileSynced === 'function') {
+          onBackgroundProfileSynced(freshCustomer);
+        }
+      },
+      onBackgroundSessionInvalidated,
     });
   };
 

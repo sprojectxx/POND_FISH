@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { api } from '../services/api';
+import { setLastSessionSummary } from '../services/device-cache';
 
 export default function ProfileCompletionScreen({ routeParams, onNavigate, onCustomerUpdated }) {
   const initialCustomer = routeParams?.customer || {};
@@ -117,6 +118,9 @@ export default function ProfileCompletionScreen({ routeParams, onNavigate, onCus
 
       if (!isMountedRef.current) return;
       const updatedCustomer = response.data;
+      if (typeof setLastSessionSummary === 'function') {
+        setLastSessionSummary(updatedCustomer).catch(() => {});
+      }
       if (typeof onCustomerUpdated === 'function') onCustomerUpdated(updatedCustomer);
       onNavigate('HOME', { customer: updatedCustomer, token });
     } catch (err) {

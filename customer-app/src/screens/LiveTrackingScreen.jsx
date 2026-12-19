@@ -27,7 +27,7 @@ function toFiniteNumber(value) {
   return Number.isFinite(num) ? num : null;
 }
 
-export default function LiveTrackingScreen({ routeParams = {}, realtimeRevision = 0, onNavigate, onGoBack }) {
+export default function LiveTrackingScreen({ routeParams = {}, realtimeRevision = 0, isTabActive = true, onNavigate, onGoBack }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [trackingData, setTrackingData] = useState(null);
@@ -40,8 +40,10 @@ export default function LiveTrackingScreen({ routeParams = {}, realtimeRevision 
   const pollingTimerRef = useRef(null);
   const appStateRef = useRef(AppState.currentState || 'active');
   const journeyIdRef = useRef(routeParams?.journeyId || null);
+  const isTabActiveRef = useRef(isTabActive);
 
   journeyIdRef.current = routeParams?.journeyId || null;
+  isTabActiveRef.current = isTabActive;
 
   const stopPolling = useCallback(() => {
     if (pollingTimerRef.current) {
@@ -63,8 +65,8 @@ export default function LiveTrackingScreen({ routeParams = {}, realtimeRevision 
 
     if (!isMountedRef.current) return;
 
-    // Routine background polling is prohibited while the app is backgrounded
-    if (!isPull && appStateRef.current !== 'active') return;
+    // Routine background polling is prohibited while the app is backgrounded or tab is hidden
+    if (!isPull && (appStateRef.current !== 'active' || !isTabActiveRef.current)) return;
 
     const hasActiveInFlight = activeRequestIdRef.current !== null;
     const isPreviousAborted = Boolean(abortControllerRef.current?.signal?.aborted);
@@ -143,7 +145,7 @@ export default function LiveTrackingScreen({ routeParams = {}, realtimeRevision 
     // Only schedule timer if screen is mounted and app is in foreground
     if (isMountedRef.current && appStateRef.current === 'active') {
       pollingTimerRef.current = setInterval(() => {
-        if (isMountedRef.current && appStateRef.current === 'active') {
+        if (isMountedRef.current && appStateRef.current === 'active' && isTabActiveRef.current) {
           fetchTracking(false);
         }
       }, 15000);

@@ -27,6 +27,13 @@ import {
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { api } from '../services/api';
+import {
+  CACHE_TTLS,
+  readCachedSnapshot,
+  writeCachedSnapshot,
+  invalidateCachedSnapshot,
+  getLastSessionSummary,
+} from '../services/device-cache';
 
 const CATEGORIES = [
   { key: 'ALL', label: 'All' },
@@ -64,8 +71,28 @@ export default function NotificationsScreen({ routeParams = {}, revision = 0, ph
     };
   }, []);
 
-  const fetchNotifications = useCallback(async (cat = selectedCategory) => {
+  const fetchNotifications = useCallback(async (cat = selectedCategory, isRefresh = false) => {
     const currentSeq = ++requestSeqRef.current;
+    const canCache = cat === 'ALL' && !focusedId;
+    const scopeId =
+      canCache && typeof getLastSessionSummary === 'function'
+        ? ((await getLastSessionSummary())?.id || null)
+        : null;
+
+    if (!isRefresh && canCache && scopeId && typeof readCachedSnapshot === 'function') {
+      const cached = await readCachedSnapshot(scopeId, 'notifications', CACHE_TTLS.notifications);
+      if (!isMountedRef.current || currentSeq !== requestSeqRef.current) return;
+      if (cached?.data && Array.isArray(cached.data.notifications)) {
+        setNotifications(cached.data.notifications);
+        setUnreadCount(cached.data.unreadCount || 0);
+        setLoading(false);
+        setError(null);
+        if (cached.isFresh && revision === 0) {
+          return;
+        }
+      }
+    }
+
     try {
       if (isMountedRef.current && currentSeq === requestSeqRef.current) {
         setError(null);
@@ -84,8 +111,16 @@ export default function NotificationsScreen({ routeParams = {}, revision = 0, ph
       if (res.data) {
         const items = res.data.notifications || [];
         const focused = res.data.focusedNotification;
-        setNotifications(focused ? [focused, ...items.filter((item) => item.id !== focused.id)] : items);
-        setUnreadCount(res.data.unreadCount || 0);
+        const merged = focused ? [focused, ...items.filter((item) => item.id !== focused.id)] : items;
+        const nextUnread = res.data.unreadCount || 0;
+        setNotifications(merged);
+        setUnreadCount(nextUnread);
+        if (canCache && scopeId && typeof writeCachedSnapshot === 'function') {
+          writeCachedSnapshot(scopeId, 'notifications', {
+            notifications: merged,
+            unreadCount: nextUnread,
+          }).catch(() => {});
+        }
       }
     } catch (err) {
       if (!isMountedRef.current || currentSeq !== requestSeqRef.current) {
@@ -99,11 +134,10 @@ export default function NotificationsScreen({ routeParams = {}, revision = 0, ph
         setRefreshing(false);
       }
     }
-  }, [selectedCategory, focusedId]);
+  }, [selectedCategory, focusedId, revision]);
 
   useEffect(() => {
-    setLoading(true);
-    fetchNotifications(selectedCategory);
+    fetchNotifications(selectedCategory, revision > 0);
   }, [selectedCategory, fetchNotifications, revision]);
 
   useEffect(() => {
@@ -112,7 +146,7 @@ export default function NotificationsScreen({ routeParams = {}, revision = 0, ph
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
-    fetchNotifications(selectedCategory);
+    fetchNotifications(selectedCategory, true);
   }, [selectedCategory, fetchNotifications]);
 
   async function handleNotificationPress(item) {
@@ -168,6 +202,11 @@ export default function NotificationsScreen({ routeParams = {}, revision = 0, ph
       if (!isMountedRef.current) return;
       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
       setUnreadCount(0);
+      if (typeof getLastSessionSummary === 'function' && typeof invalidateCachedSnapshot === 'function') {
+        getLastSessionSummary()
+          .then((s) => (s?.id ? invalidateCachedSnapshot(s.id, 'notifications') : null))
+          .catch(() => {});
+      }
     } catch (err) {
       console.warn('[MARK ALL READ ERROR]', err.message);
       if (isMountedRef.current) {

@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 import { api } from '../services/api';
 import { saveAuthTokens } from '../services/auth-storage';
+import { setLastSessionSummary } from '../services/device-cache';
 
 const COUNTDOWN_SECONDS = 60;
 
@@ -97,14 +98,14 @@ export default function OtpVerifyScreen({ routeParams = {}, onNavigate }) {
         );
       }
 
-      const { token, customer } = response.data;
+      const { token, refreshToken, customer } = response.data;
       const isProfileComplete =
         typeof response.data.isProfileComplete === 'boolean'
           ? response.data.isProfileComplete
           : Boolean(customer?.isProfileComplete);
 
       try {
-        await saveAuthTokens(token);
+        await saveAuthTokens(token, refreshToken || '');
       } catch (storageErr) {
         console.error('[AUTH STORAGE ERROR]', storageErr);
         throw new Error('Unable to store your session securely on this device. Please try again.');
@@ -115,6 +116,9 @@ export default function OtpVerifyScreen({ routeParams = {}, onNavigate }) {
         ...customer,
         isProfileComplete: Boolean(isProfileComplete),
       };
+      if (typeof setLastSessionSummary === 'function') {
+        setLastSessionSummary(authoritativeCustomer).catch(() => {});
+      }
 
       if (isProfileComplete) {
         onNavigate('HOME', { customer: authoritativeCustomer, token });

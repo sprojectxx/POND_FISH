@@ -22,6 +22,12 @@ import {
   Platform,
 } from 'react-native';
 import { api } from '../services/api';
+import {
+  CACHE_TTLS,
+  readCachedSnapshot,
+  writeCachedSnapshot,
+  getLastSessionSummary,
+} from '../services/device-cache';
 import OptimizedFishImage from '../components/OptimizedFishImage';
 import ErrorStateView from '../components/ErrorStateView';
 
@@ -79,7 +85,7 @@ export default function BookingHistoryScreen({ routeParams = {}, realtimeRevisio
     };
   }, []);
 
-  const fetchBookings = useCallback(async () => {
+  const fetchBookings = useCallback(async (isRefresh = false) => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
@@ -87,6 +93,21 @@ export default function BookingHistoryScreen({ routeParams = {}, realtimeRevisio
     abortControllerRef.current = controller;
 
     const currentSeq = ++requestSeqRef.current;
+    const scopeId = typeof getLastSessionSummary === 'function' ? (await getLastSessionSummary())?.id : null;
+
+    if (!isRefresh && scopeId && typeof readCachedSnapshot === 'function') {
+      const cached = await readCachedSnapshot(scopeId, 'bookings', CACHE_TTLS.bookings);
+      if (!isMountedRef.current || currentSeq !== requestSeqRef.current) return;
+      if (Array.isArray(cached?.data)) {
+        setBookings(cached.data);
+        setLoading(false);
+        setError(null);
+        if (cached.isFresh && realtimeRevision === 0) {
+          return;
+        }
+      }
+    }
+
     try {
       setError(null);
       const res = await api.getBookings({ limit: 50, offset: 0 }, { signal: controller?.signal });
@@ -99,6 +120,9 @@ export default function BookingHistoryScreen({ routeParams = {}, realtimeRevisio
 
       const list = Array.isArray(res?.data) ? res.data : [];
       setBookings(list);
+      if (scopeId && typeof writeCachedSnapshot === 'function') {
+        writeCachedSnapshot(scopeId, 'bookings', list).catch(() => {});
+      }
 
       const hasStaleExpiredReservation = list.some(
         (b) => b && b.status === 'RESERVED' && b.expires_at && new Date(b.expires_at).getTime() <= Date.now()
@@ -110,6 +134,9 @@ export default function BookingHistoryScreen({ routeParams = {}, realtimeRevisio
           .then((fresh) => {
             if (isMountedRef.current && fresh?.success !== false && Array.isArray(fresh?.data)) {
               setBookings(fresh.data);
+              if (scopeId && typeof writeCachedSnapshot === 'function') {
+                writeCachedSnapshot(scopeId, 'bookings', fresh.data).catch(() => {});
+              }
             }
           })
           .catch(() => {});
@@ -124,15 +151,15 @@ export default function BookingHistoryScreen({ routeParams = {}, realtimeRevisio
         setRefreshing(false);
       }
     }
-  }, []);
+  }, [realtimeRevision]);
 
   useEffect(() => {
-    fetchBookings();
+    fetchBookings(realtimeRevision > 0);
   }, [fetchBookings, realtimeRevision]);
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
-    fetchBookings();
+    fetchBookings(true);
   }, [fetchBookings]);
 
   const handleSelectBooking = useCallback(
