@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { useId, useState } from 'react';
 import { ArrowRight, FishIcon } from './Icons';
@@ -32,11 +33,17 @@ export function FishAvailabilityBadge({ state }) {
   );
 }
 
-export default function FishCard({ fish, eager, headingLevel = 2, featuredOffer = false }) {
+export default function FishCard({ fish, eager = false, priority, headingLevel = 2, featuredOffer = false }) {
   const Heading = headingLevel === 3 ? 'h3' : 'h2';
   const titleId = useId();
   const [imageError, setImageError] = useState(false);
+  // An explicit priority lets home thumbnails start early without preloading every card.
+  const preload = priority ?? eager;
+  const loading = eager || preload ? 'eager' : 'lazy';
   const image = !imageError && (fish.imageUrl || fish.image_url);
+  const [useOriginal, setUseOriginal] = useState(false);
+  const optimize = !useOriginal && image && (/^\/[^/]/.test(image) ||
+    /^https:\/\/(?:pondfish-cdn\.sprojectxx\.workers\.dev|[\w-]+\.(?:supabase\.co|workers\.dev))\//.test(image));
   const price = fish.pricing?.effectivePrice ?? fish.unitPrice ?? fish.price ?? 0;
   const basePrice = fish.pricing?.basePrice ?? fish.unitPrice ?? fish.price ?? 0;
   const hasDiscount = fish.pricing?.hasDiscount && basePrice > price;
@@ -53,16 +60,25 @@ export default function FishCard({ fish, eager, headingLevel = 2, featuredOffer 
   const savings = showFeaturedOffer ? Math.round((baseAmount - priceAmount) * 100) / 100 : 0;
   const state = !inStock ? 'out' : online ? 'online' : 'store';
 
+  const photo = optimize ? (
+    <Image src={image} alt="" width={400} height={300} priority={preload}
+      loading={preload ? undefined : loading} fetchPriority={priority ? 'high' : undefined}
+      sizes="(min-width: 1260px) 285px, (min-width: 1024px) 23vw, (min-width: 640px) 31vw, 46vw"
+      onError={() => setUseOriginal(true)} />
+  ) : image ? (
+    <img src={image} alt="" loading={loading} fetchpriority={priority ? 'high' : undefined}
+      decoding="async" onError={() => setImageError(true)} />
+  ) : (
+    <span aria-hidden="true"><FishIcon size={38} /></span>
+  );
+
   return (
     <article className={showFeaturedOffer ? styles.card + ' ' + styles.featuredCard : styles.card}>
       <div className={styles.cardLink}>
         <div className={styles.photo}>
           {showFeaturedOffer && <span className={styles.photoDeal}>{percentOff > 0 ? percentOff + '% off' : 'Offer'}<OfferRays /></span>}
-          {image ? (
-            <img src={image} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async" onError={() => setImageError(true)} />
-          ) : (
-            <span aria-hidden="true"><FishIcon size={38} /></span>
-          )}
+          {/* React automatically preloads eager images outside a picture. Only the leading photo needs that hint. */}
+          {eager && priority === false && image ? <picture style={{ display: 'contents' }}>{photo}</picture> : photo}
         </div>
         <div className={styles.cardBody}>
           <Heading id={titleId}>{fish.name}</Heading>

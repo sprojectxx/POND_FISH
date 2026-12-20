@@ -24,6 +24,7 @@ import {
   TextInput,
 } from 'react-native';
 import { api } from '../services/api';
+import { CART_FISH_MAX_KG, CART_FISH_LIMIT_MESSAGE } from '../utils/cart-limit';
 import OptimizedFishImage from '../components/OptimizedFishImage';
 import FreshnessBadge from '../components/FreshnessBadge';
 import CartBadgeButton from '../components/CartBadgeButton';
@@ -246,7 +247,7 @@ export default function FishDetailsScreen({
   let activeWeightKg = 1;
   if (selectedWeightMode === 'custom') {
     const parsed = parseFloat(customWeightInput);
-    activeWeightKg = isNaN(parsed) || parsed <= 0 ? 0 : parsed;
+    activeWeightKg = !Number.isFinite(parsed) || parsed <= 0 ? 0 : parsed;
   } else if (selectedWeightMode === '1.5') {
     activeWeightKg = 1.5;
   } else if (selectedWeightMode === '2') {
@@ -267,12 +268,14 @@ export default function FishDetailsScreen({
       ? `₹${Math.round(Number(fish.pricing.discount.flatAmount))} OFF`
       : 'OFFER';
 
-  const totalWeightKg = parseFloat((activeWeightKg * quantity).toFixed(2));
+  const requestedWeightKg = activeWeightKg * quantity;
+  const totalWeightKg = parseFloat(requestedWeightKg.toFixed(2));
+  const isAboveLimit = requestedWeightKg > CART_FISH_MAX_KG;
   const totalPrice = parseFloat((effectiveBasePrice * totalWeightKg).toFixed(2));
 
   const isOutOfStock = fish.physicalAvailable === false;
   const isOnlineBookable = fish.onlineBookable !== false;
-  const isOrderable = !isOutOfStock && isOnlineBookable && activeWeightKg > 0 && totalWeightKg <= 100;
+  const isOrderable = !isOutOfStock && isOnlineBookable && totalWeightKg > 0 && !isAboveLimit;
 
   const statusPillLabel = isOutOfStock
     ? 'Out of Stock'
@@ -310,6 +313,8 @@ export default function FishDetailsScreen({
         msg = 'Online booking is unavailable for this fish. In-store purchase only.';
       } else if (err.code === 'FISH_UNAVAILABLE') {
         msg = 'This fish is currently out of stock.';
+      } else if (err.code === 'QUANTITY_EXCEEDS_LIMIT') {
+        msg = CART_FISH_LIMIT_MESSAGE;
       }
       Alert.alert('Unable to Add', msg);
     } finally {
@@ -328,12 +333,12 @@ export default function FishDetailsScreen({
       Alert.alert('In-Store Counter Only', `${fish.name} is available at our physical store counter only.`);
       return;
     }
-    if (activeWeightKg <= 0) {
+    if (totalWeightKg <= 0) {
       Alert.alert('Invalid Weight', 'Please enter a valid weight greater than 0 kg.');
       return;
     }
-    if (totalWeightKg > 100) {
-      Alert.alert('Limit Exceeded', 'Maximum 100 kg can be added per item.');
+    if (isAboveLimit) {
+      Alert.alert('Quantity Limit', CART_FISH_LIMIT_MESSAGE);
       return;
     }
 
@@ -365,7 +370,7 @@ export default function FishDetailsScreen({
       } else if (err.code === 'FISH_UNAVAILABLE') {
         msg = 'This fish is currently out of stock.';
       } else if (err.code === 'QUANTITY_EXCEEDS_LIMIT') {
-        msg = 'Cart quantity cannot exceed 100 kg per item.';
+        msg = CART_FISH_LIMIT_MESSAGE;
       }
       Alert.alert('Unable to Add', msg);
     } finally {
@@ -500,7 +505,7 @@ export default function FishDetailsScreen({
         {/* 3. NET WEIGHT & PORTION SELECTOR */}
         <View style={styles.sectionCard}>
           <Text style={styles.sectionHeading}>Select Pack Weight</Text>
-          <Text style={styles.sectionSub}>Total weight added to basket reflects pack weight × count</Text>
+          <Text style={styles.sectionSub}>Pack weight × count. {CART_FISH_LIMIT_MESSAGE}</Text>
 
           <View style={styles.detailWeightGrid}>
             {WEIGHT_OPTIONS.map((opt) => {
@@ -671,6 +676,8 @@ export default function FishDetailsScreen({
                 ? 'Out of Stock'
                 : !isOnlineBookable
                 ? 'In-Store Only'
+                : isAboveLimit
+                ? 'Max ' + CART_FISH_MAX_KG + ' kg per fish'
                 : 'Add to Basket'}
             </Text>
           )}

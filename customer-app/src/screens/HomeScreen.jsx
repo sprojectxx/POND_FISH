@@ -30,6 +30,7 @@ import {
 } from 'react-native';
 import { Colors } from '../theme/tokens';
 import { api } from '../services/api';
+import { CART_FISH_MAX_KG, CART_FISH_LIMIT_MESSAGE } from '../utils/cart-limit';
 import {
   CACHE_TTLS,
   readCachedSnapshot,
@@ -381,8 +382,12 @@ export default function HomeScreen({
   }, []);
 
   const handleConfirmPackAdd = useCallback(async (weightKg) => {
-    if (!packModalFish || !weightKg || weightKg <= 0 || weightKg > 100) {
-      Alert.alert('Invalid Weight', 'Please enter a valid weight between 0.1 kg and 100 kg.');
+    if (weightKg > CART_FISH_MAX_KG) {
+      Alert.alert('Quantity Limit', CART_FISH_LIMIT_MESSAGE);
+      return;
+    }
+    if (!packModalFish || !Number.isFinite(weightKg) || weightKg <= 0) {
+      Alert.alert('Invalid Weight', 'Please enter a valid weight greater than 0 kg.');
       return;
     }
 
@@ -409,7 +414,7 @@ export default function HomeScreen({
       } else if (err.code === 'FISH_UNAVAILABLE') {
         msg = 'This fish is currently out of stock.';
       } else if (err.code === 'QUANTITY_EXCEEDS_LIMIT') {
-        msg = 'Cart quantity cannot exceed 100 kg per fish.';
+        msg = CART_FISH_LIMIT_MESSAGE;
       }
       Alert.alert('Unable to Add', msg);
     } finally {
@@ -423,8 +428,8 @@ export default function HomeScreen({
     const itemId = item.fishId || item.id;
     const currentQty = Number(cartQuantities[itemId] || 0);
     const nextQty = parseFloat((currentQty + 1).toFixed(2));
-    if (nextQty > 100) {
-      Alert.alert('Limit Reached', 'Maximum 100 kg allowed per item.');
+    if (nextQty > CART_FISH_MAX_KG) {
+      Alert.alert('Limit Reached', CART_FISH_LIMIT_MESSAGE);
       return;
     }
 
@@ -447,6 +452,13 @@ export default function HomeScreen({
   const handleDecrement = useCallback(async (item) => {
     const itemId = item.fishId || item.id;
     const currentQty = Number(cartQuantities[itemId] || 0);
+    if (currentQty - 1 > CART_FISH_MAX_KG) {
+      Alert.alert('Quantity Limit', CART_FISH_LIMIT_MESSAGE + ' Open your cart to reduce this item.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'View Cart', onPress: () => onNavigate?.('CART', { returnTo: 'HOME' }) },
+      ]);
+      return;
+    }
     setAddingFishId(itemId);
 
     try {
@@ -473,7 +485,7 @@ export default function HomeScreen({
     } finally {
       if (isMountedRef.current) setAddingFishId(null);
     }
-  }, [cartQuantities, syncCartState]);
+  }, [cartQuantities, onNavigate, syncCartState]);
 
   const handleNavigateDetails = useCallback((item) => {
     if (onNavigate && item) {
@@ -1018,7 +1030,7 @@ export default function HomeScreen({
               let activeWeightKg = 1;
               if (selectedWeightMode === 'custom') {
                 const parsed = parseFloat(customWeightInput);
-                activeWeightKg = isNaN(parsed) || parsed <= 0 ? 0 : parsed;
+                activeWeightKg = !Number.isFinite(parsed) || parsed <= 0 ? 0 : parsed;
               } else if (selectedWeightMode === '1.5') {
                 activeWeightKg = 1.5;
               } else if (selectedWeightMode === '2') {
@@ -1026,12 +1038,12 @@ export default function HomeScreen({
               }
 
               const totalPrice = Math.round(effectivePrice * activeWeightKg);
-              const isValidWeight = activeWeightKg > 0 && activeWeightKg <= 100;
+              const isValidWeight = activeWeightKg > 0 && activeWeightKg <= CART_FISH_MAX_KG;
               const isBusy = addingFishId === (packModalFish.fishId || packModalFish.id);
               const ctaText = isValidWeight
                 ? `Add to Cart (${activeWeightKg} kg) • ₹${totalPrice}`
-                : activeWeightKg > 100
-                ? 'Max 100 kg per item'
+                : activeWeightKg > CART_FISH_MAX_KG
+                ? 'Max ' + CART_FISH_MAX_KG + ' kg per fish'
                 : 'Enter Weight in kg';
 
               return (

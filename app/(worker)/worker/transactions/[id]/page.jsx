@@ -135,7 +135,7 @@ function TransactionResultContent() {
           Counter Sale Completed!
         </h1>
         <p style={{ fontSize: '14px', color: '#15803D', margin: 0 }}>
-          Physical inventory deducted & transaction broadcasted to Shop TV in real-time
+          Inventory updated and sale recorded.
         </p>
       </div>
 
@@ -161,6 +161,7 @@ function TransactionResultContent() {
             </div>
             <div style={{ fontSize: '12px', color: '#1E56A0', marginTop: '2px', fontWeight: '700' }}>
               Scale Bill: {tx?.billNumber}
+              {tx?.receipt && <div>{tx.receipt.date} · {tx.receipt.time} · {tx.receipt.totalKg} kg</div>}
             </div>
           </div>
 
@@ -192,6 +193,7 @@ function TransactionResultContent() {
             </div>
             <div style={{ color: '#0F2C59', fontWeight: '700' }}>
               {tx?.customerName}
+              {tx.receipt?.walkInPhone && <small> · {tx.receipt.walkInPhone}</small>}
             </div>
           </div>
 
@@ -241,6 +243,11 @@ function TransactionResultContent() {
             <span style={{ color: '#0F2C59', fontWeight: '700' }}>₹{totalAmount.toFixed(2)}</span>
           </div>
 
+          {tx.receipt?.fees > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span>Gateway fee and GST</span><span>₹{tx.receipt.fees.toFixed(2)}</span>
+            </div>
+          )}
           {subCreditUsed > 0 && (
             <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803D' }}>
               <span>Subscription Credit Applied:</span>
@@ -259,7 +266,7 @@ function TransactionResultContent() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
         <Link
           id="btn-new-counter-sale"
-          href="/worker/customers"
+          href={'/worker/bills/capture?' + new URLSearchParams({ returnTo: '/worker/transactions/' + transactionId }).toString()}
           style={{
             textDecoration: 'none',
             background: 'linear-gradient(135deg, #1E56A0, #0F2C59)',

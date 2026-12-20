@@ -130,14 +130,7 @@ export default function WorkerCustomerSearchPage() {
   }, []);
 
   const handleSelectCustomer = (customer) => {
-    const query = new URLSearchParams({
-      customerId: customer.id,
-      customerName: customer.name || '',
-      phone: customer.mobile_number || '',
-      subActive: customer.subscription?.active ? '1' : '0',
-      credit: String(customer.subscription?.creditBalance || 0),
-      plan: customer.subscription?.planName || '',
-    });
+    const query = new URLSearchParams({ customerId: customer.id, returnTo: '/worker/customers' });
     router.push(`/worker/bills/capture?${query.toString()}`);
   };
 

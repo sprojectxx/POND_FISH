@@ -5,6 +5,7 @@
  * Traceability: PondFish Page-by-Page UI Specification Admin Portal (Section 90-95)
  */
 
+import RefreshIcon from '@/components/ui/RefreshIcon';
 import React, { useState, useEffect, useMemo } from 'react';
 import { AdminPagination, AdminSelect, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
@@ -246,21 +247,7 @@ export default function AdminWorkersPage() {
               disabled={loading}
               className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh"
             >
-              <svg
-                className={loading ? 'pf-animate-spin' : ''}
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <polyline points="23 4 23 10 17 10" />
-                <polyline points="1 20 1 14 7 14" />
-                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-              </svg>
+              <RefreshIcon />
               <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
             </button>
             <button
@@ -473,16 +460,15 @@ export default function AdminWorkersPage() {
                 <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Pickups today</th>
                 <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Pickups this month</th>
                 <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase' }}>Counter sales this month</th>
-                <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Account Created</th>
                 <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <AdminTableSkeleton columns={8} rows={5} />
+                <AdminTableSkeleton columns={7} rows={5} />
               ) : filteredWorkers.length === 0 ? (
                 <tr>
-                  <td colSpan="8" style={{ padding: '48px', textAlign: 'center', color: '#64748B' }}>
+                  <td colSpan="7" style={{ padding: '48px', textAlign: 'center', color: '#64748B' }}>
                     No worker accounts found.
                   </td>
                 </tr>
@@ -564,10 +550,6 @@ export default function AdminWorkersPage() {
                       {w.month_orders || 0}
                     </td>
                     <td style={{ padding: '14px 18px', color: '#425B73' }}>{w.month_counter_sales || 0}</td>
-
-                    <td style={{ padding: '14px 18px', color: '#64748B', fontSize: '12px' }}>
-                      {new Date(w.created_at).toLocaleDateString()}
-                    </td>
 
                     <td style={{ padding: '14px 18px', textAlign: 'right' }}>
                       <div style={{ display: 'inline-flex', alignItems: 'flex-start', gap: '8px' }}>
@@ -832,6 +814,7 @@ export default function AdminWorkersPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
               <h2 style={{ fontSize: '18px', fontWeight: '800', color: '#0F2C59', margin: 0 }}>
                 Edit Worker: {editingWorker.name}
+                <small style={{ display: 'block', fontWeight: 400 }}>Created {new Date(editingWorker.created_at).toLocaleDateString()} · {editingWorker.id}</small>
               </h2>
               <button
                 type="button"

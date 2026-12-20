@@ -605,6 +605,43 @@ test('Customer Booking API: Store ID Validation and Fail-Closed Security', async
     });
   });
 
+  await t.test('Website checkout enforces 10 kg per fish for previews and new bookings', async () => {
+    const previewRoute = loadRoute('../../app/api/v1/customer/bookings/preview/route.js');
+    const fishId = 'f0000000-0000-4000-8000-000000000001';
+    const otherFishId = 'f0000000-0000-4000-8000-000000000002';
+    const standardDispatch = createStandardMockDispatcher();
+    let bookingInserts = 0;
+    await withMockPgClient(async (sql, params) => {
+      if (sql.includes('FROM bookings')) return { rows: [] };
+      if (sql.includes('INSERT INTO bookings')) bookingInserts++;
+      const result = await standardDispatch(sql, params);
+      if (sql.includes('FROM fish') && result.rows[0]) return { rows: [{ ...result.rows[0], id: params[0] }] };
+      return result;
+    }, async () => {
+      const selection = (quantity) => [{ fishId, quantity }, { fishId: otherFishId, quantity: 1 }];
+      const atLimit = await previewRoute.POST(createCustomerPostRequest(token, { webItems: selection(10) }));
+      assert.strictEqual(atLimit.status, 200);
+      assert.strictEqual(atLimit.body.data.summary.totalQuantityKg, 11);
+      assert.deepStrictEqual(atLimit.body.data.items.map((item) => item.quantityKg), [10, 1]);
+
+      const items = selection(10.5);
+      const preview = await previewRoute.POST(createCustomerPostRequest(token, { webItems: items }));
+      const bookingResponse = await customerBookingsRoute.POST(createCustomerPostRequest(token, {
+        webCheckout: { attemptId: '50000000-0000-4000-8000-000000000002', items },
+      }));
+      for (const response of [preview, bookingResponse]) {
+        assert.strictEqual(response.status, 400);
+        assert.strictEqual(response.body.error.code, 'INVALID_CART_SELECTION');
+        assert.match(response.body.error.message, /10 kg of each fish/);
+      }
+      assert.strictEqual(bookingInserts, 0);
+
+      const { quoteCartSelection } = require('../../lib/engines/cart');
+      await assert.rejects(quoteCartSelection(selection(10.5), { isDemo: true }), { code: 'QUANTITY_EXCEEDS_LIMIT' });
+      await assert.rejects(quoteCartSelection(selection(10.5), { isDemo: true, isWebCheckout: true }), /10 kg of each fish/);
+    });
+  });
+
   await t.test('Web checkout preserves the exact selection across shortfalls and successful retries', async (t) => {
     const previewRoute = loadRoute('../../app/api/v1/customer/bookings/preview/route.js');
     const detailRoute = loadRoute('../../app/api/v1/customer/bookings/[id]/route.js');

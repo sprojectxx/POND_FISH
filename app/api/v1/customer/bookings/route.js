@@ -192,7 +192,7 @@ export async function POST(request) {
       );
     }
 
-    if (['EMPTY_CART', 'INVALID_DEMO_CART', 'INVALID_CART_SELECTION'].includes(error.code)) {
+    if (['EMPTY_CART', 'INVALID_DEMO_CART', 'INVALID_CART_SELECTION', 'QUANTITY_EXCEEDS_LIMIT'].includes(error.code)) {
       return NextResponse.json(
         {
           success: false,

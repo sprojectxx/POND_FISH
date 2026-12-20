@@ -97,7 +97,7 @@ export async function POST(request) {
           success: false,
           error: {
             code: 'QUANTITY_EXCEEDS_LIMIT',
-            message: 'Quantity cannot exceed 100 kg per item.',
+            message: error.message,
           },
         },
         { status: 400 }

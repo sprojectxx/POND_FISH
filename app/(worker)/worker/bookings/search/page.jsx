@@ -201,6 +201,7 @@ export default function WorkerBookingSearchPage() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
                     <span style={{ fontSize: '15px', fontWeight: '900', color: '#0F2C59', fontFamily: 'monospace' }}>
                       {booking.booking_code}
+                        {booking.claimed_name && <small style={{ display: 'block' }}>Claimed by {booking.claimed_name}</small>}
                     </span>
                     <span
                       style={{

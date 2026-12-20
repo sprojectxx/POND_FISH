@@ -19,6 +19,17 @@ async function getMiddleware() {
 test('Subdomain Routing Unit Tests', async (t) => {
   const middleware = await getMiddleware();
 
+  await t.test('Loopback staff roots keep their login on the same portal', async () => {
+    for (const portal of ['admin', 'worker']) {
+      const host = portal + '.localhost:3218';
+      const res = await middleware(new Request('http://localhost:3218/', { headers: { host } }));
+      const location = new URL(res.headers.get('location'));
+      assert.equal(location.host, host);
+      assert.equal(location.pathname, '/login');
+      assert.match(res.headers.get('x-robots-tag'), /noindex/);
+    }
+  });
+
   await t.test('1. admin.domain.com/ redirects unauthenticated admin to /login on subdomain', async () => {
     const req = new Request('https://admin.pondfish.example.com/', {
       headers: { host: 'admin.pondfish.example.com' },
@@ -231,4 +242,17 @@ test('Subdomain Routing Unit Tests', async (t) => {
     const setCookie = res.headers.get('set-cookie');
     assert.ok(setCookie && setCookie.includes('worker_session=;'), `Expected worker_session cookie to be cleared, got: ${setCookie}`);
   });
+});
+
+test('staff login, redirects, aliases and API remain noindex while storefront remains indexable', async () => {
+  const middleware = await getMiddleware();
+
+  for (const [host, path] of [['admin.pondfish.in','/login'],['worker.pondfish.in','/'],
+    ['pond-fish-worker.example.com','/login'],['preview-admin.example.com','/dashboard'],
+    ['preview.example.com','/admin/login'],['pondfish.in','/worker/login'],['worker.pondfish.in','/api/v1/worker/auth/login']]) {
+    const res = await middleware(new Request('https://' + host + path, { headers: { host } }));
+    assert.match(res.headers.get('x-robots-tag'), /noindex/);
+  }
+  const res = await middleware(new Request('https://pondfish.in/', { headers: { host: 'pondfish.in' } }));
+  assert.equal(res.headers.get('x-robots-tag'), null);
 });

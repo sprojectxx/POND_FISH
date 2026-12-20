@@ -7,6 +7,7 @@
  * geofence thresholds, fleet info, and booking lifecycle windows with audit logging.
  */
 
+import RefreshIcon from '@/components/ui/RefreshIcon';
 import React, { useState, useEffect, useCallback } from 'react';
 import { AdminSubNav, AdminPageHeader } from '@/components/ui';
 
@@ -202,21 +203,7 @@ export default function AdminSettingsPage() {
             disabled={loading}
             className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh"
           >
-            <svg
-              className={loading ? 'pf-animate-spin' : ''}
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="23 4 23 10 17 10" />
-              <polyline points="1 20 1 14 7 14" />
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-            </svg>
+            <RefreshIcon />
             <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
           </button>
         }

@@ -26,6 +26,7 @@ export async function GET(request) {
     const limit = searchParams.get('limit') || '50';
 
     const result = await auditEngine.getAuditLogs({
+      activityView: searchParams.get('view') === 'activity',
       actorType,
       entityType,
       action,

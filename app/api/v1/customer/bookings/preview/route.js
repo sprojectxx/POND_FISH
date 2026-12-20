@@ -56,7 +56,7 @@ export async function POST(request) {
       );
     }
 
-    if (['EMPTY_CART', 'INVALID_CART_SELECTION', 'INVALID_DEMO_CART', 'FISH_UNAVAILABLE'].includes(error.code)) {
+    if (['EMPTY_CART', 'INVALID_CART_SELECTION', 'INVALID_DEMO_CART', 'FISH_UNAVAILABLE', 'QUANTITY_EXCEEDS_LIMIT'].includes(error.code)) {
       return NextResponse.json(
         {
           success: false,

@@ -1,444 +1,306 @@
 'use client';
 
-/**
- * Screen: WP-07 — Worker Physical Bill Slip Capture
- * Traceability: PondFish Worker Portal Spec (WP-07) & Master PRD v2 (Section 7, 8)
- * Enables counter staff on tablets to capture paper bill slips produced by the SI-801 weighing scale,
- * preview the image, and trigger server-side Tesseract.js AI OCR processing.
- */
-
-import React, { useState, useRef, Suspense } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { calculateManualReceipt, receiptErrors } from '@/lib/receipt';
+import { preparePhoto } from './photo';
+import styles from '@/components/ui/StaffForm.module.css';
 
-function BillCaptureContent() {
+const line = () => ({ fishId: '', quantityKg: '', unitPrice: '', subtotal: '' });
+const blank = () => ({ billNumber: '', date: '', time: '', items: [line()], totalKg: '', total: '' });
+const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+
+function workerReturn(path) {
+  if (path === '/worker/customers' || path === '/worker/bookings') return path;
+  const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+  const priorDetail = new RegExp('^/worker/(?:transactions/' + uuid + '|bills/' + uuid + '/review)$', 'i');
+  return typeof path === 'string' && priorDetail.test(path) ? path : '/worker';
+}
+
+async function request(path, body, signal) {
+  const form = body instanceof FormData;
+  const response = await fetch('/api/v1/worker/' + path, {
+    signal, cache: 'no-store', method: body ? 'POST' : 'GET',
+    headers: body && !form ? { 'Content-Type': 'application/json' } : {},
+    body: !body || form ? body : JSON.stringify(body),
+  });
+  const result = await response.json();
+  const commit = path === 'transactions/commit';
+  if (commit && response.ok && (response.status === 202 || ['PENDING', 'PROCESSING'].includes(String(result.data?.status || result.status).toUpperCase()))) {
+    return { pending: true };
+  }
+  if (!response.ok || (commit && result.success !== true)) throw new Error(result.error?.message || 'Please try again.');
+  return result.data;
+}
+
+function CounterSale() {
+  const params = useSearchParams();
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const returnTo = workerReturn(params.get('returnTo'));
+  const [stock, setStock] = useState();
+  const [customer, setCustomer] = useState(null);
+  const [walkIn, setWalkIn] = useState(!params.get('customerId'));
+  const [phone, setPhone] = useState('');
+  const [walkInPhone, setWalkInPhone] = useState('');
+  const selectedId = params.get('customerId');
+  const [name, setName] = useState('');
+  const [draft, setDraft] = useState(blank);
+  const [scanned, setScanned] = useState(false);
+  const [attempted, setAttempted] = useState(false);
+  const [photo, setPhoto] = useState('');
+  const [warnings, setWarnings] = useState([]);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [quote, setQuote] = useState(null);
+  const [sale, setSale] = useState(null);
+  const [pending, setPending] = useState(false);
+  const submission = useRef('idle');
+  const scan = useRef(null);
+  const file = useRef(null);
 
-  const customerId = searchParams.get('customerId') || '';
-  const customerName = searchParams.get('customerName') || 'Counter Customer';
-  const phone = searchParams.get('phone') || '';
-  const subActive = searchParams.get('subActive') === '1';
-  const credit = parseFloat(searchParams.get('credit') || '0');
-  const plan = searchParams.get('plan') || '';
+  useEffect(() => {
+    const controller = new AbortController();
+    request('stock', null, controller.signal).then(setStock).catch(err => {
+      if (!controller.signal.aborted) setError(err.message);
+    });
+    return () => { controller.abort(); scan.current?.abort(); };
+  }, []);
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
+  useEffect(() => {
+    if (!sale) return;
+    const redirect = setTimeout(() => router.replace(returnTo), 1800);
+    return () => clearTimeout(redirect);
+  }, [sale, router, returnTo]);
 
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [imagePreview, setImagePreview] = useState(null);
-  const [processing, setProcessing] = useState(false);
-  const [error, setError] = useState(null);
-  const fileInputRef = useRef(null);
+  useEffect(() => {
+    if (!selectedId) return;
+    const controller = new AbortController();
+    setCustomer(null);
+    setPhone('');
+    setWalkIn(false);
+    setBusy('Finding selected customer.');
+    request('customers?id=' + encodeURIComponent(selectedId), null, controller.signal)
+      .then(row => { if (!controller.signal.aborted) { setCustomer(row); setPhone((row.mobile_number || '').replace(/\D/g,'').slice(-10)); } })
+      .catch(e => { if (!controller.signal.aborted) setError(e.message); })
+      .finally(() => { if (!controller.signal.aborted) setBusy(''); });
+    return () => controller.abort();
+  }, [selectedId]);
 
-  if (!customerId) {
-    return (
-      <div style={{ maxWidth: '680px', margin: '40px auto', background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '16px', padding: '40px', textAlign: 'center', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.04)' }}>
-        <div style={{ width: '48px', height: '48px', margin: '0 auto 16px', borderRadius: '12px', background: '#FEF3C7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#D97706" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-            <line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
-          </svg>
-        </div>
-        <h2 style={{ fontSize: '20px', fontWeight: '800', color: '#0F2C59', marginBottom: '8px' }}>
-          No Customer Selected
-        </h2>
-        <p style={{ fontSize: '14px', color: '#64748B', marginBottom: '24px' }}>
-          Please select a customer from the customer directory before capturing a physical bill.
-        </p>
-        <Link
-          href="/worker/customers"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: '#1E56A0',
-            color: '#FFFFFF',
-            padding: '12px 24px',
-            borderRadius: '8px',
-            fontWeight: '700',
-            textDecoration: 'none',
-            boxShadow: '0 2px 8px rgba(30, 86, 160, 0.2)',
-          }}
-        >
-          <span>Go to Customer Search</span>
-          <span>→</span>
-        </Link>
-      </div>
-    );
+  async function lookup() {
+    setBusy('Looking up customer…');
+    setError('');
+    try {
+      const rows = await request('customers?phone=' + encodeURIComponent(phone));
+      const match = rows.find(row => row.mobile_number.slice(-10) === phone);
+      if (!match) throw new Error('No match. Check the number or choose walk-in.');
+      setCustomer(match);
+    } catch (e) { setError(e.message); }
+    finally { setBusy(''); }
   }
 
-  const handleFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setSelectedFile(file);
-      setError(null);
-      const reader = new FileReader();
-      reader.onload = () => {
-        setImagePreview(reader.result);
-      };
-      reader.readAsDataURL(file);
-    }
-  };
-
-  const handleUploadAndScan = async () => {
-    if (!selectedFile && !imagePreview) {
-      setError('Please take a photo or select an image file first.');
-      return;
-    }
-
-    setProcessing(true);
-    setError(null);
-
+  async function capture(image) {
+    if (!image) return;
+    const controller = new AbortController();
+    scan.current = controller;
+    setBusy('Reading receipt…');
+    setError('');
+    setWarnings([]);
+    setAttempted(false);
+    setScanned(true);
+    setDraft(blank());
+    setPhoto('');
     try {
-      const formData = new FormData();
-      formData.append('customerId', customerId);
-      if (selectedFile) {
-        formData.append('bill_image', selectedFile);
-      } else if (imagePreview) {
-        formData.append('image_base64', imagePreview);
-      }
+      const jpeg = await preparePhoto(image);
+      if (controller.signal.aborted) return;
+      setPhoto(URL.createObjectURL(jpeg));
+      const body = new FormData();
+      body.append('photo', jpeg, 'receipt.jpg');
+      const { warnings, confidence, ...receipt } = await request('bills/read', body, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!receipt.items.length) receipt.items = [line()];
+      setDraft(receipt);
+      setWarnings([...(confidence < 0.85 ? ['Low confidence. Check every field against the photo.'] : []), ...warnings]);
+    } catch {
+      if (!controller.signal.aborted) setError('Could not read the receipt. Enter it below or retake the photo.');
+    } finally {
+      if (!controller.signal.aborted) setBusy('');
+    }
+  }
 
-      const res = await fetch('/api/v1/worker/bills/scan', {
-        method: 'POST',
-        credentials: 'include',
-        body: formData,
-      });
+  const catalogue = stock?.fish || [];
+  const receipt = scanned ? draft : calculateManualReceipt(draft, catalogue);
+  const errors = receiptErrors(receipt, catalogue);
+  const hasErrors = Object.keys(errors).length > 0;
+  const data = { customerId: walkIn ? null : customer?.id,
+    receipt: { ...receipt, walkIn, ...(walkIn && walkInPhone ? { walkInPhone } : {}), name: walkIn ? name : '', storeId: stock?.storeId } };
 
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        if (res.status === 401 || res.status === 403) {
-          localStorage.removeItem('pondfish_worker_token');
-          localStorage.removeItem('pondfish_worker_info');
-          router.replace('/worker/login');
+  async function submit() {
+    if (busy || submission.current !== 'idle') return;
+    submission.current = 'request';
+    setBusy(quote ? 'Recording sale…' : 'Checking totals…');
+    setError('');
+    try {
+      if (quote) {
+        const transaction = await request('transactions/commit', { ...data, quote, confirmed: true, paymentMethod: 'CASH' });
+        if (transaction?.pending) {
+          submission.current = 'pending';
+          setPending(true);
           return;
         }
-        setError(json.error?.message || 'Bill OCR extraction failed. Please try again or re-scan.');
-        setProcessing(false);
-        return;
+        if (!transaction || typeof transaction !== 'object') throw new Error('Could not confirm the sale. Check transactions before trying again.');
+        submission.current = 'recorded';
+        setSale(transaction);
+      } else {
+        setQuote(await request('bills/preview', data));
       }
-
-      const billId = json.data?.billId || json.data?.scanId;
-      const reviewQuery = new URLSearchParams({
-        customerId,
-        customerName,
-        phone,
-      });
-
-      router.push(`/worker/bills/${billId}/review?${reviewQuery.toString()}`);
-    } catch {
-      setError('Failed to transmit bill image. Check tablet network connection and try again.');
-      setProcessing(false);
+    } catch (e) { setError(e.message); }
+    finally {
+      if (submission.current === 'request') submission.current = 'idle';
+      setBusy('');
     }
-  };
+  }
 
-  return (
-    <div style={{ maxWidth: '800px', margin: '0 auto' }}>
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '20px' }}>
-        <Link
-          href="/worker/customers"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: '40px',
-            height: '40px',
-            background: '#FFFFFF',
-            border: '1px solid #CBD5E1',
-            borderRadius: '10px',
-            color: '#0F2C59',
-            textDecoration: 'none',
-            fontSize: '16px',
-            fontWeight: '800',
-            boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)',
-          }}
-        >
-          ←
-        </Link>
-        <div>
-          <h1 style={{ fontSize: '24px', fontWeight: '900', margin: '0 0 4px 0', color: '#0F2C59', letterSpacing: '-0.02em' }}>
-            Capture Paper Bill Slip (WP-07)
-          </h1>
-          <p style={{ fontSize: '13px', color: '#64748B', margin: 0, fontWeight: '500' }}>
-            Photograph the SI-801 weighing scale ticket to extract weights, prices, and bill number
-          </p>
-        </div>
-      </div>
+  function review() {
+    setAttempted(true);
+    if (!hasErrors) submit();
+  }
 
-      {/* Selected Customer Banner */}
-      <div
-        style={{
-          background: '#FFFFFF',
-          border: '1px solid #E2E8F0',
-          borderRadius: '16px',
-          padding: '18px 22px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: '24px',
-          flexWrap: 'wrap',
-          gap: '12px',
-          boxShadow: '0 4px 16px rgba(15, 44, 89, 0.04)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '10px',
-              background: subActive ? '#DCFCE7' : '#E0F2FE',
-              color: subActive ? '#166534' : '#0369A1',
-              border: subActive ? '1px solid #BBF7D0' : '1px solid #BAE6FD',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '16px',
-              fontWeight: '800',
-            }}
-          >
-            {customerName ? customerName.charAt(0).toUpperCase() : 'C'}
-          </div>
-          <div>
-            <div style={{ fontSize: '15px', fontWeight: '800', color: '#0F2C59' }}>
-              {customerName}
-            </div>
-            <div style={{ fontSize: '12px', color: '#64748B' }}>
-              Phone: {phone} {subActive ? `• Active Plan: ${plan}` : '• Standard Walk-in'}
-            </div>
-          </div>
+  function field(key, title, type = 'text', index = null) {
+    const target = index === null ? draft : draft.items[index];
+    const value = target[key] ?? '';
+    const error = errors[index === null ? key : index + key];
+    const showError = Boolean(error && (attempted || value !== ''));
+    const warningId = 'receipt-error-' + (index === null ? key : index + '-' + key);
+    return <label>{title}
+      <input type={type} inputMode={['quantityKg','unitPrice','subtotal','totalKg','total'].includes(key) ? 'decimal' : undefined}
+        value={value} aria-label={title} aria-invalid={showError || undefined} aria-describedby={showError ? warningId : undefined}
+        onChange={e => update(index, { [key]: e.target.value })} />
+      {showError && <small id={warningId}>{error}</small>}
+    </label>;
+  }
+
+  function update(index, changes) {
+    setError('');
+    setDraft(index === null ? { ...draft, ...changes } : {
+      ...draft, items: draft.items.map((item, i) => i === index ? { ...item, ...changes } : item),
+    });
+  }
+
+  if (sale) return <div className={styles.page} role="status" aria-live="polite">
+    <h1>Sale recorded</h1>
+    {(sale.transaction_number || sale.transactionNumber) && <p>Transaction reference: {sale.transaction_number || sale.transactionNumber}</p>}
+    <p>Returning to the worker portal&hellip;</p>
+  </div>;
+
+  return <div className={styles.page}>
+    <Link href="/worker">← Dashboard</Link>
+    <h1>New counter sale</h1>
+    {!stock ? <p role="status">{error || 'Loading store prices…'} {error && <button onClick={() => window.location.reload()}>Retry</button>}</p> : <>
+      <fieldset disabled={!!quote || !!busy} style={{ padding: 0, margin: 0, border: 0, minWidth: 0 }}>
+        <div className={styles.form}>
+          <button type="button" aria-pressed={walkIn} className={!walkIn ? styles.secondary : ''}
+            onClick={() => { setWalkIn(true); setError(''); }}>Walk-in</button>
+          <button type="button" aria-pressed={!walkIn} className={walkIn ? styles.secondary : ''}
+            onClick={() => { setWalkIn(false); setError(''); }}>Existing customer</button>
+          {!walkIn && <>
+            <label>Mobile number<input type="tel" value={phone} maxLength={10}
+              onChange={e => { setPhone(e.target.value); setCustomer(null); }} /></label>
+            <button disabled={!/^\d{10}$/.test(phone)} onClick={lookup}>Find customer</button>
+            {customer && <strong>{customer.name} · {customer.mobile_number}</strong>}
+          </>}
         </div>
 
-        <div>
-          {subActive ? (
-            <span
-              style={{
-                background: '#DCFCE7',
-                color: '#166534',
-                border: '1px solid #BBF7D0',
-                padding: '6px 12px',
-                borderRadius: '20px',
-                fontSize: '12px',
-                fontWeight: '800',
-              }}
-            >
-              Credit: ₹{credit.toFixed(2)}
-            </span>
-          ) : (
-            <span
-              style={{
-                background: '#F1F5F9',
-                color: '#64748B',
-                border: '1px solid #CBD5E1',
-                padding: '6px 12px',
-                borderRadius: '20px',
-                fontSize: '12px',
-                fontWeight: '600',
-              }}
-            >
-              Non-Subscriber
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Capture Area */}
-      <div
-        style={{
-          background: '#FFFFFF',
-          border: '1px solid #E2E8F0',
-          borderRadius: '16px',
-          padding: '28px',
-          marginBottom: '24px',
-          boxShadow: '0 4px 16px rgba(15, 44, 89, 0.04)',
-        }}
-      >
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          onChange={handleFileChange}
-          style={{ display: 'none' }}
-        />
-
-        {!imagePreview ? (
-          <div
-            onClick={() => fileInputRef.current?.click()}
-            style={{
-              border: '2px dashed #CBD5E1',
-              borderRadius: '14px',
-              padding: '48px 24px',
-              textAlign: 'center',
-              cursor: 'pointer',
-              background: '#F8FAFC',
-              transition: 'border 0.2s',
-            }}
-          >
-            <div style={{ width: '56px', height: '56px', margin: '0 auto 16px', borderRadius: '14px', background: '#E0F2FE', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#1E56A0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-                <circle cx="12" cy="13" r="4" />
-              </svg>
-            </div>
-            <div style={{ fontSize: '18px', fontWeight: '800', color: '#0F2C59', marginBottom: '8px' }}>
-              Tap to Open Camera or Upload Bill Photo
-            </div>
-            <p style={{ fontSize: '13px', color: '#64748B', maxWidth: '380px', margin: '0 auto 16px auto', lineHeight: '1.5' }}>
-              Ensure the SI-801 scale slip is clearly lit and flattened so the Bill Number, weights (kg), and prices are legible.
-            </p>
-            <button
-              type="button"
-              style={{
-                background: '#1E56A0',
-                border: 'none',
-                color: '#FFFFFF',
-                padding: '12px 24px',
-                borderRadius: '8px',
-                fontWeight: '700',
-                fontSize: '14px',
-                cursor: 'pointer',
-                boxShadow: '0 2px 8px rgba(30, 86, 160, 0.2)',
-              }}
-            >
-              Take Photo / Choose File
-            </button>
+        <div className={styles.form}>
+          <div className={styles.full}>
+            <h2>Photograph the whole receipt</h2>
+            Place it upright on a dark surface with all four edges visible. You can also enter the fields below by hand.
           </div>
-        ) : (
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-              <div style={{ fontSize: '14px', fontWeight: '800', color: '#0F2C59' }}>
-                Bill Image Preview
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedFile(null);
-                  setImagePreview(null);
-                }}
-                disabled={processing}
-                style={{
-                  background: '#FEF2F2',
-                  border: '1px solid #FECACA',
-                  color: '#DC2626',
-                  padding: '6px 14px',
-                  borderRadius: '6px',
-                  fontSize: '12px',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                }}
-              >
-                ✕ Clear & Re-take
-              </button>
-            </div>
-
-            <div
-              style={{
-                background: '#F8FAFC',
-                border: '1px solid #CBD5E1',
-                borderRadius: '12px',
-                padding: '16px',
-                textAlign: 'center',
-                maxHeight: '380px',
-                overflow: 'hidden',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={imagePreview}
-                alt="Scale Bill Preview"
-                style={{
-                  maxHeight: '340px',
-                  maxWidth: '100%',
-                  objectFit: 'contain',
-                  borderRadius: '8px',
-                }}
-              />
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Error Banner */}
-      {error && (
-        <div
-          style={{
-            background: '#FEF2F2',
-            border: '1px solid #FECACA',
-            borderRadius: '12px',
-            padding: '16px',
-            color: '#DC2626',
-            marginBottom: '24px',
-            fontSize: '14px',
-            fontWeight: '500',
-          }}
-        >
-          <strong>Scan Alert:</strong> {error}
+          <input ref={file} type="file" accept="image/*" capture="environment" hidden
+            onChange={e => { capture(e.target.files[0]); e.target.value = ''; }} />
+          <button onClick={() => file.current.click()}>{photo ? 'Retake photo' : 'Take photo'}</button>
+          {photo && <a href={photo} target="_blank" rel="noreferrer"><img src={photo} alt="Straightened receipt. Open to enlarge." /></a>}
+          {photo && <strong className={styles.full}>Check the photo against every line, including any missing items.</strong>}
+          {warnings.map((message, i) => <span key={i} className={styles.check}>{message}</span>)}
         </div>
-      )}
-
-      {/* Action Footer */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Link
-          href="/worker/customers"
-          style={{
-            color: '#64748B',
-            textDecoration: 'none',
-            fontSize: '14px',
-            fontWeight: '600',
-          }}
-        >
-          Cancel & Return
-        </Link>
-
-        <button
-          id="btn-process-ocr-bill"
-          type="button"
-          onClick={handleUploadAndScan}
-          disabled={processing || (!selectedFile && !imagePreview)}
-          style={{
-            background: processing
-              ? '#CBD5E1'
-              : selectedFile || imagePreview
-              ? '#15803D'
-              : '#E2E8F0',
-            color: selectedFile || imagePreview ? '#FFFFFF' : '#94A3B8',
-            border: 'none',
-            padding: '14px 28px',
-            borderRadius: '10px',
-            fontSize: '15px',
-            fontWeight: '800',
-            cursor: processing || (!selectedFile && !imagePreview) ? 'not-allowed' : 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            boxShadow: selectedFile || imagePreview ? '0 4px 12px rgba(21, 128, 61, 0.25)' : 'none',
-          }}
-        >
-          {processing ? (
-            <>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ animation: 'spin 1s linear infinite' }}>
-                <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
-              </svg>
-              <span>Running Tesseract AI OCR...</span>
-            </>
-          ) : (
-            <>
-              <span>Extract Bill Details</span>
-              <span>→</span>
-            </>
-          )}
-        </button>
-      </div>
-    </div>
-  );
+        <div className={styles.form}>
+          <h2 className={styles.full}>{scanned ? 'Check the printed bill' : 'Enter counter sale'}</h2>
+          {field('billNumber', 'Bill ID')}
+          {field('date', 'Bill date', 'date')}
+          {field('time', 'Bill time', 'time')}
+          <p className={styles.full}>{scanned
+            ? 'Compare the printed weights and amounts with the receipt. Catalogue rates are shown below each fish.'
+            : 'Choose each fish and enter the exact weight. Prices and totals are calculated from the catalogue.'}
+            {' '}These kg will be deducted from stock. If the weight basis is unclear, check with the manager.</p>
+          {draft.items.map((item, i) => {
+            const match = catalogue.find(f => f.id === item.fishId);
+            const showFishError = !!errors[i + 'fishId'] && (attempted || Boolean(item.fishId || item.uncertain));
+            const computed = receipt.items[i];
+            const cannotPrice = !scanned && match && item.quantityKg && !errors[i + 'quantityKg'] && !computed.subtotal;
+            return <div key={i} className={styles.row + ' ' + styles.saleRow}>
+              <label>Fish
+                <select aria-label={'Fish ' + (i + 1)} value={item.fishId} className={item.uncertain ? styles.check : ''}
+                  aria-invalid={showFishError || undefined} onChange={e => update(i, { fishId: e.target.value, uncertain: false })}>
+                  <option value="">Choose fish</option>
+                  {catalogue.map(f => <option value={f.id} key={f.id}>{f.name}</option>)}
+                </select>
+                {match && <small>{currency.format(Number(match.unit_price))}/kg &middot; {Number(match.available_quantity)} kg available</small>}
+                {scanned && item.printedName && <small>Printed: {item.printedName}</small>}
+                {showFishError && <small>{errors[i + 'fishId']}</small>}
+              </label>
+              {field('quantityKg', 'Weight (kg)', 'text', i)}
+              {scanned ? <>
+                {field('unitPrice', 'Printed price per kg', 'text', i)}
+                {field('subtotal', 'Printed line total', 'text', i)}
+              </> : <div className={styles.valueField}>
+                <span>Line total</span>
+                <output className={styles.calculated} aria-label={'Line total for fish ' + (i + 1)} aria-live="off">
+                  {computed.subtotal ? currency.format(Number(computed.subtotal)) : '\u2014'}
+                </output>
+                {cannotPrice && <small>Check the selected price and weight; the total must be at least one paise.</small>}
+              </div>}
+              {draft.items.length > 1 && <button className={styles.secondary} onClick={() =>
+                update(null, { items: draft.items.filter((_, n) => n !== i) })}>Remove</button>}
+            </div>;
+          })}
+          <button className={styles.secondary} onClick={() => update(null, { items: [...draft.items, line()] })}>Add fish</button>
+          <div className={styles.row + ' ' + styles.saleRow}>{scanned ? <>
+            {field('totalKg', 'Printed total kg')}{field('total', 'Printed bill total')}
+          </> : <>
+            <div className={styles.valueField}><span>Total weight</span>
+              <output className={styles.calculated} aria-label="Total weight">{receipt.totalKg ? receipt.totalKg + ' kg' : '\u2014'}</output>
+            </div>
+            <div className={styles.valueField}><span>Bill total</span>
+              <output className={styles.calculated} aria-label="Bill total">{receipt.total ? currency.format(Number(receipt.total)) : '\u2014'}</output>
+            </div>
+          </>}</div>
+          {walkIn && <>
+            <label>Name (optional)<input maxLength={60} value={name} onChange={e => setName(e.target.value)} /></label>
+            <label>Walk-in mobile (optional)<input type="tel" inputMode="numeric" maxLength={10} value={walkInPhone}
+              aria-invalid={!!walkInPhone && !/^\d{10}$/.test(walkInPhone)}
+              onChange={e => setWalkInPhone(e.target.value)} />
+              {walkInPhone && !/^\d{10}$/.test(walkInPhone) && <small>Enter 10 digits or leave this blank.</small>}
+            </label>
+          </>}
+          <button disabled={(!walkIn && !customer) || (walkIn && !!walkInPhone && !/^\d{10}$/.test(walkInPhone))} onClick={review}>Review payment</button>
+          {attempted && hasErrors && <p className={styles.full} role="alert">Check the highlighted fields before reviewing payment.</p>}
+        </div>
+      </fieldset>
+      {busy && <div role="status">{busy} {busy === 'Reading receipt…' &&
+        <button onClick={() => { scan.current.abort(); setScanned(false); setBusy(''); }}>Enter manually</button>}</div>}
+      {quote && <div className={styles.form}>
+        <h2 className={styles.full}>Bill {draft.billNumber} · {walkIn ? name || 'Walk-in' : customer.name}</h2>
+        <span className={styles.full}>{receipt.totalKg} kg · ₹{quote.total} bill · ₹{quote.credit} wallet · ₹{quote.fees.toFixed(2)} gateway fee and GST</span>
+        <strong>Cash due ₹{quote.due.toFixed(2)}</strong>
+        {pending && <p className={styles.full} role="status">Sale is still pending. Check transactions before trying again.</p>}
+        <button disabled={!!busy || pending} className={styles.secondary} onClick={() => { setQuote(null); setError(''); }}>Edit</button>
+        <button disabled={!!busy || pending} onClick={submit}>{quote.due ? 'Confirm cash received and record sale' : 'Confirm wallet sale'}</button>
+      </div>}
+      {error && <p role="alert">{error}</p>}
+    </>}
+  </div>;
 }
 
 export default function WorkerBillCapturePage() {
-  return (
-    <Suspense fallback={<div style={{ padding: '32px', color: '#94A3B8', textAlign: 'center' }}>Loading counter camera...</div>}>
-      <BillCaptureContent />
-    </Suspense>
-  );
+  return <Suspense fallback={<p>Loading counter…</p>}><CounterSale /></Suspense>;
 }

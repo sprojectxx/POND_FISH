@@ -32,7 +32,7 @@ export async function GET(request, { params }) {
 
     return NextResponse.json({
       success: true,
-      data: booking,
+      data: { ...booking, mine: booking.claimed_by === session.worker.id },
       timestamp: new Date().toISOString(),
     });
   } catch (error) {

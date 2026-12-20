@@ -56,11 +56,15 @@ export async function GET(request, { params }) {
       );
     }
 
+    let receipt = null;
+    let cashier = null;
     let billNumber = null;
     let resourceStoreId = null;
     if (tx.billId || tx.bill_id) {
-      const bill = await billRepository.getBillById(tx.billId || tx.bill_id);
+      const bill = await billRepository.getBillById(tx.billId || tx.bill_id, null, true);
       if (bill) {
+        receipt = bill.counter_receipt;
+        cashier = { workerId: bill.worker_id, workerName: bill.worker_name };
         billNumber = bill.manual_bill_id || bill.bill_number;
         resourceStoreId = bill.store_id || null;
       }
@@ -83,7 +87,9 @@ export async function GET(request, { params }) {
       data: {
         ...tx,
         billNumber: billNumber || tx.bookingCode || tx.transactionNumber,
-        workerAttribution: {
+        receipt,
+        customerName: receipt?.walkInName || tx.customerName,
+        workerAttribution: cashier || {
           workerId: worker.id,
           workerName: worker.name,
         },

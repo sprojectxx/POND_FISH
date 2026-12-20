@@ -125,7 +125,37 @@ export async function verifyJwt(token) {
 }
 
 export async function middleware(request) {
+  // Host & Subdomain Detection
+  const host = request.headers?.get ? request.headers.get('host') : '';
+  const hostname = (host || '').split(':')[0].toLowerCase();
+
+  const portalEnv = (process.env.PORTAL_OVERRIDE || process.env.NEXT_PUBLIC_PORTAL || '').toLowerCase();
+
+  let portalPrefix = null;
+  if (portalEnv === 'admin' || hostname.startsWith('admin.') || hostname.startsWith('pond-fish-admin') || hostname.includes('-admin-') || hostname.includes('-admin.')) {
+    portalPrefix = '/admin';
+  } else if (portalEnv === 'worker' || hostname.startsWith('worker.') || hostname.startsWith('pond-fish-worker') || hostname.includes('-worker-') || hostname.includes('-worker.')) {
+    portalPrefix = '/worker';
+  } else if (portalEnv === 'tv' || hostname.startsWith('tv.') || hostname.startsWith('pond-fish-tv') || hostname.includes('-tv-') || hostname.includes('-tv.')) {
+    portalPrefix = '/tv';
+  }
+
+  const response = await routeRequest(request, hostname, portalPrefix);
+  const path = request.nextUrl?.pathname || new URL(request.url).pathname;
+  if (portalPrefix || /^\/(?:api\/v1\/)?(?:admin|worker|tv)(?:\/|$)/.test(path)) {
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  }
+  return response;
+}
+
+async function routeRequest(request, hostname, portalPrefix) {
   const urlObj = request.nextUrl || new URL(request.url);
+  // Next can supply localhost as the origin for both local staff portals.
+  // Preserve only the known loopback aliases on redirects.
+  const redirectBase = new URL(request.url);
+  if (redirectBase.hostname === 'localhost' && (hostname === 'worker.localhost' || hostname === 'admin.localhost')) {
+    redirectBase.hostname = hostname;
+  }
   const rawPathname = urlObj.pathname;
   // Normalize path: decode URI components, collapse consecutive slashes, and strip trailing slash
   let pathname = rawPathname;
@@ -161,21 +191,6 @@ export async function middleware(request) {
     (!isProtectedPath && pathname.includes('.'))
   ) {
     return NextResponse.next();
-  }
-
-  // Host & Subdomain Detection
-  const host = request.headers?.get ? request.headers.get('host') : '';
-  const hostname = (host || '').split(':')[0].toLowerCase();
-
-  const portalEnv = (process.env.PORTAL_OVERRIDE || process.env.NEXT_PUBLIC_PORTAL || '').toLowerCase();
-
-  let portalPrefix = null;
-  if (portalEnv === 'admin' || hostname.startsWith('admin.') || hostname.startsWith('pond-fish-admin') || hostname.includes('-admin-') || hostname.includes('-admin.')) {
-    portalPrefix = '/admin';
-  } else if (portalEnv === 'worker' || hostname.startsWith('worker.') || hostname.startsWith('pond-fish-worker') || hostname.includes('-worker-') || hostname.includes('-worker.')) {
-    portalPrefix = '/worker';
-  } else if (portalEnv === 'tv' || hostname.startsWith('tv.') || hostname.startsWith('pond-fish-tv') || hostname.includes('-tv-') || hostname.includes('-tv.')) {
-    portalPrefix = '/tv';
   }
 
   // Determine internal target pathname for route guards and rewriting
@@ -370,7 +385,7 @@ export async function middleware(request) {
       }
 
       if (isValidAdmin) {
-        return NextResponse.redirect(new URL(isSubdomain ? '/' : '/admin', request.url));
+        return NextResponse.redirect(new URL(isSubdomain ? '/' : '/admin', redirectBase));
       }
       if (isSubdomain && pathname !== internalPathname) {
         return NextResponse.rewrite(new URL(internalPathname, request.url));
@@ -379,7 +394,7 @@ export async function middleware(request) {
     }
 
     if (!isValidAdmin) {
-      const redirectUrl = new URL(isSubdomain ? '/login' : '/admin/login', request.url);
+      const redirectUrl = new URL(isSubdomain ? '/login' : '/admin/login', redirectBase);
       const search = urlObj.search || '';
       redirectUrl.searchParams.set('redirect', `${pathname}${search}`);
       return NextResponse.redirect(redirectUrl);
@@ -423,7 +438,7 @@ export async function middleware(request) {
       }
 
       if (isValidWorker) {
-        return NextResponse.redirect(new URL(isSubdomain ? '/' : '/worker', request.url));
+        return NextResponse.redirect(new URL(isSubdomain ? '/' : '/worker', redirectBase));
       }
       if (isSubdomain && pathname !== internalPathname) {
         return NextResponse.rewrite(new URL(internalPathname, request.url));
@@ -432,7 +447,7 @@ export async function middleware(request) {
     }
 
     if (!isValidWorker) {
-      const redirectUrl = new URL(isSubdomain ? '/login' : '/worker/login', request.url);
+      const redirectUrl = new URL(isSubdomain ? '/login' : '/worker/login', redirectBase);
       const search = urlObj.search || '';
       redirectUrl.searchParams.set('redirect', `${pathname}${search}`);
       return NextResponse.redirect(redirectUrl);

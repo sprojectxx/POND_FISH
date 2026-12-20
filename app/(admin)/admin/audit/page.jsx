@@ -6,6 +6,7 @@
  * Immutable traceability of critical business mutations, security actions, settings updates, and system events.
  */
 
+import RefreshIcon from '@/components/ui/RefreshIcon';
 import React, { useState, useEffect, useCallback } from 'react';
 import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
@@ -16,41 +17,6 @@ function formatActionName(action) {
     .split('_')
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(' ');
-}
-
-function summarizePayload(payload) {
-  if (!payload || typeof payload !== 'object') return '—';
-  
-  // Specific clean summaries
-  if (payload.planTitle) {
-    return `Plan: ${payload.planTitle}${payload.eligibleFishCount !== undefined ? ` (${payload.eligibleFishCount} fish varieties)` : ''}`;
-  }
-  if (payload.updated && typeof payload.updated === 'object') {
-    const keys = Object.keys(payload.updated);
-    if (keys.length > 0) {
-      return `Updated: ${keys.map(k => k.replace(/_/g, ' ')).join(', ')}`;
-    }
-  }
-  if (payload.reason) {
-    return `Reason: ${payload.reason}`;
-  }
-  if (payload.name) {
-    return `Name: ${payload.name}`;
-  }
-  if (payload.status) {
-    return `Status changed: ${payload.status}`;
-  }
-  if (payload.amount !== undefined) {
-    return `Amount: ₹${payload.amount}`;
-  }
-
-  // Fallback: concise keys
-  const keys = Object.keys(payload).filter(k => k !== 'ip' && k !== 'userAgent');
-  if (keys.length > 0) {
-    return `Fields: ${keys.slice(0, 3).join(', ')}`;
-  }
-
-  return 'Event recorded';
 }
 
 function formatDate(val) {
@@ -110,6 +76,7 @@ export default function AdminAuditPage() {
       const params = new URLSearchParams();
       params.append('page', page.toString());
       params.append('limit', limit.toString());
+      params.set('view', 'activity');
       if (actorType) params.append('actorType', actorType);
       if (entityType) params.append('entityType', entityType);
       if (search) params.append('search', search);
@@ -206,21 +173,7 @@ export default function AdminAuditPage() {
               disabled={loading}
               className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh"
             >
-              <svg
-                className={loading ? 'pf-animate-spin' : ''}
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <polyline points="23 4 23 10 17 10" />
-                <polyline points="1 20 1 14 7 14" />
-                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-              </svg>
+              <RefreshIcon />
               <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
             </button>
           </>
@@ -239,7 +192,6 @@ export default function AdminAuditPage() {
                 { value: '', label: 'All Actors' },
                 { value: 'ADMIN', label: 'Admin User' },
                 { value: 'WORKER', label: 'Store Worker' },
-                { value: 'CUSTOMER', label: 'Customer' },
                 { value: 'SYSTEM', label: 'System Process' },
               ]}
               style={{ width: '100%' }}
@@ -355,13 +307,12 @@ export default function AdminAuditPage() {
                 <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Actor</th>
                 <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Action</th>
                 <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Target Area</th>
-                <th style={{ padding: '14px 18px', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Details &amp; Summary</th>
                 <th style={{ padding: '14px 18px', textAlign: 'right', fontWeight: '700', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <AdminTableSkeleton columns={6} rows={5} />
+                <AdminTableSkeleton columns={5} rows={5} />
               ) : logs.length === 0 ? (
                 <tr>
                   <td colSpan={6} style={{ padding: '48px', textAlign: 'center', color: '#64748B' }}>
@@ -373,7 +324,6 @@ export default function AdminAuditPage() {
                 logs.map((log) => {
                   const actorStyle = getActorBadgeStyle(log.actor_type);
                   const readableAction = formatActionName(log.action);
-                  const summaryText = summarizePayload(log.payload);
 
                   return (
                     <tr
@@ -415,11 +365,6 @@ export default function AdminAuditPage() {
                         <span style={{ fontSize: '11px', fontWeight: '700', padding: '3px 8px', borderRadius: '6px', background: '#F1F5F9', color: '#475569', border: '1px solid #CBD5E1' }}>
                           {log.entity_type}
                         </span>
-                      </td>
-
-                      {/* Summary */}
-                      <td style={{ padding: '14px 18px', maxWidth: '380px', color: '#475569', fontSize: '12px', lineHeight: '1.4' }}>
-                        {summaryText}
                       </td>
 
                       {/* Actions */}

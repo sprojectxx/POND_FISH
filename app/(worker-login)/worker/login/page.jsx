@@ -6,6 +6,7 @@
  * Authenticates store worker via mobile number and password.
  */
 
+import '@/app/(worker)/worker.css';
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 

@@ -337,7 +337,7 @@ test('Production Resilience: Additional Regression Tests', async (t) => {
       throw new Error('Connection pool exhausted');
     };
     try {
-      const token = jwt.sign({ adminId: 'adm-1', sessionId: 's-1' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+      const token = jwt.sign({ adminId: 'adm-1', role: 'ADMIN', sessionId: 's-1' }, process.env.JWT_SECRET, { expiresIn: '1h' });
       await assert.rejects(async () => {
         await rbacEngine.logoutAdmin(token);
       }, /Connection pool exhausted/);
@@ -479,7 +479,8 @@ test('Production Resilience: Worker Engine Regression & Cache Isolation', async 
             rows: [{
               id: 'b-100',
               store_id: 'store-alpha',
-              status: 'CONFIRMED',
+              claimed_by: 'w-1',
+              status: 'PENDING_COLLECTION',
               customer_id: 'cust-1',
               booking_code: 'BK-100',
               total_amount: 500,
@@ -489,6 +490,7 @@ test('Production Resilience: Worker Engine Regression & Cache Isolation', async 
             }],
           };
         }
+        if (s.includes('FROM workers')) return { rows: [{ active: true }] };
         if (s.startsWith('SELECT * FROM booking_items')) {
           return {
             rows: [{
@@ -652,7 +654,8 @@ test('Production Resilience: Connection Pool Lifecycle, Metrics & Query Serializ
             rows: [{
               id: 'b-pool-test',
               store_id: 'store-alpha',
-              status: 'CONFIRMED',
+              claimed_by: 'w-pool',
+              status: 'PENDING_COLLECTION',
               customer_id: 'cust-pool',
               booking_code: 'BK-POOL-1',
               total_amount: 300,
@@ -662,6 +665,7 @@ test('Production Resilience: Connection Pool Lifecycle, Metrics & Query Serializ
             }],
           };
         }
+        if (s.includes('FROM workers')) return { rows: [{ active: true }] };
         if (s.startsWith('SELECT * FROM booking_items')) {
           return { rows: [{ id: 'item-p1', booking_id: 'b-pool-test', fish_id: 'fish-p1', quantity_kg: 1 }] };
         }
@@ -716,70 +720,14 @@ test('Production Resilience: Connection Pool Lifecycle, Metrics & Query Serializ
     }
   });
 
-  await t.test('cancelBooking releases connection immediately after COMMIT, before audit logging', async () => {
-    let clientReleasedBeforeAudit = false;
-    let isClientReleased = false;
-
-    const mockClient = {
-      query: async (sql) => {
-        const s = typeof sql === 'string' ? sql.trim() : '';
-        if (s === 'BEGIN') return {};
-        if (s.startsWith('SELECT * FROM bookings')) {
-          return {
-            rows: [{
-              id: 'b-cancel-test',
-              customer_id: 'cust-cancel',
-              status: 'CONFIRMED',
-              booking_code: 'BK-CANCEL-1',
-              sub_credit_used: 0,
-              razorpay_paid: 200,
-            }],
-          };
-        }
-        if (s.startsWith('SELECT * FROM booking_items')) {
-          return { rows: [] };
-        }
-        if (s === 'COMMIT') return {};
-        if (s === 'ROLLBACK') return {};
-        return { rows: [] };
-      },
-      release: () => {
-        isClientReleased = true;
-      },
-    };
-
-    const origConnect = pool.getPool().connect;
-    pool.getPool().connect = async () => mockClient;
-
-    const subRepo = require('../../lib/db/repositories/subscriptionRepository');
-    const origUpdateStatus = bookingRepo.updateBookingStatus;
-    const origAuditLog = auditEngine.recordAuditLog;
-    const origRestoreCredits = subRepo.restoreCustomerBookingCredits;
-
-    bookingRepo.updateBookingStatus = async () => ({ id: 'b-cancel-test', status: 'CANCELLED' });
-    subRepo.restoreCustomerBookingCredits = async () => ({ amountRestored: 200, resultingBalance: 200 });
-
-    auditEngine.recordAuditLog = async () => {
-      if (isClientReleased) {
-        clientReleasedBeforeAudit = true;
-      }
-      return { id: 'audit-cancel-1' };
-    };
-
+  await t.test('customer cancellation never opens a transaction', async () => {
+    const db = pool.getPool();
+    const connect = db.connect;
+    db.connect = () => assert.fail('Cancellation must not access inventory or credits');
     try {
-      const res = await bookingEngine.cancelBooking({
-        customerId: 'cust-cancel',
-        bookingId: 'b-cancel-test',
-      });
-
-      assert.strictEqual(res.status, 'CANCELLED');
-      assert.strictEqual(isClientReleased, true, 'Client must be released');
-      assert.strictEqual(clientReleasedBeforeAudit, true, 'Client must be released immediately on COMMIT before audit logging');
+      await assert.rejects(bookingEngine.cancelBooking({ customerId: 'c', bookingId: 'b' }), { status: 403 });
     } finally {
-      pool.getPool().connect = origConnect;
-      bookingRepo.updateBookingStatus = origUpdateStatus;
-      auditEngine.recordAuditLog = origAuditLog;
-      subRepo.restoreCustomerBookingCredits = origRestoreCredits;
+      db.connect = connect;
     }
   });
 

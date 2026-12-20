@@ -1,8 +1,8 @@
 import styles from '../fish/catalogue.module.css';
 
-export default function FishCardSkeleton() {
+export default function FishCardSkeleton({ offer = false }) {
   return (
-    <div className={styles.card}>
+    <div aria-hidden="true" className={offer ? styles.card + ' ' + styles.featuredCard : styles.card}>
       <div className={styles.photo} />
       <div className={styles.skeletonBody}>
         <span />

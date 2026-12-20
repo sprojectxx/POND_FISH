@@ -19,6 +19,7 @@ import {
   Platform,
 } from 'react-native';
 import { api } from '../services/api';
+import { CART_FISH_MAX_KG, CART_FISH_LIMIT_MESSAGE } from '../utils/cart-limit';
 import OptimizedFishImage from '../components/OptimizedFishImage';
 import EmptyStateView from '../components/EmptyStateView';
 import ErrorStateView from '../components/ErrorStateView';
@@ -103,10 +104,10 @@ export default function CartScreen({ routeParams = {}, onNavigate, onGoBack, onC
     if (updatingItemId) return;
 
     const currentQty = Number(item.quantity || 0);
-    const nextQty = parseFloat((currentQty + delta).toFixed(1));
+    const nextQty = parseFloat((currentQty + delta).toFixed(2));
 
-    if (nextQty > 100) {
-      Alert.alert('Quantity Limit', 'Maximum quantity per fish item is 100 kg.');
+    if (nextQty > CART_FISH_MAX_KG) {
+      Alert.alert('Quantity Limit', CART_FISH_LIMIT_MESSAGE);
       return;
     }
 
@@ -226,8 +227,9 @@ export default function CartScreen({ routeParams = {}, onNavigate, onGoBack, onC
   const hasIneligibleItems = cartItems.some(
     (item) => !item.physicalAvailable || !item.onlineBookable
   );
+  const hasOverweightItems = cartItems.some((item) => Number(item.quantity) > CART_FISH_MAX_KG);
   const isCheckoutEligible =
-    cartItems.length > 0 && !hasIneligibleItems && cart.summary?.isAllBookable !== false;
+    cartItems.length > 0 && !hasOverweightItems && !hasIneligibleItems && cart.summary?.isAllBookable !== false;
 
   const goBack = () => {
     if (onGoBack) {
@@ -243,6 +245,7 @@ export default function CartScreen({ routeParams = {}, onNavigate, onGoBack, onC
     const isBusy = updatingItemId === item.fishId;
     const isMutatingAny = Boolean(updatingItemId);
     const hasWarning = Boolean(item.availabilityWarning || item.bookingWarning);
+    const isOverweight = Number(item.quantity) > CART_FISH_MAX_KG;
     const effectivePrice = Number(item.effectivePrice ?? item.unitPrice ?? 0);
     const basePrice = Number(item.unitPrice ?? effectivePrice);
     const subtotal = Number(item.subtotal ?? effectivePrice * Number(item.quantity || 0));
@@ -312,12 +315,29 @@ export default function CartScreen({ routeParams = {}, onNavigate, onGoBack, onC
           </View>
         )}
 
+        {isOverweight && (
+          <View style={styles.warningBanner}>
+            <Text style={styles.warningBannerText}>{CART_FISH_LIMIT_MESSAGE} Reduce this item or remove it to check out.</Text>
+            {!hasWarning && (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={'Set ' + item.name + ' to ' + CART_FISH_MAX_KG + ' kg'}
+                disabled={isMutatingAny}
+                onPress={() => handleUpdateQty(item, CART_FISH_MAX_KG - Number(item.quantity))}
+                style={{ paddingVertical: 10 }}
+              >
+                <Text style={[styles.warningBannerText, { textDecorationLine: 'underline', fontWeight: '700' }]}>Set to {CART_FISH_MAX_KG} kg</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+
         <View style={styles.itemFooter}>
           <View style={styles.stepperBox}>
             <TouchableOpacity
               style={styles.stepBtn}
               onPress={() => handleUpdateQty(item, -0.5)}
-              disabled={isMutatingAny}
+              disabled={isMutatingAny || isOverweight}
               accessibilityRole="button"
               accessibilityLabel={`Decrease ${item.name} quantity`}
               activeOpacity={0.7}
@@ -336,7 +356,7 @@ export default function CartScreen({ routeParams = {}, onNavigate, onGoBack, onC
             <TouchableOpacity
               style={styles.stepBtn}
               onPress={() => handleUpdateQty(item, 0.5)}
-              disabled={isMutatingAny}
+              disabled={isMutatingAny || isOverweight}
               accessibilityRole="button"
               accessibilityLabel={`Increase ${item.name} quantity`}
               activeOpacity={0.7}
@@ -383,7 +403,7 @@ export default function CartScreen({ routeParams = {}, onNavigate, onGoBack, onC
 
         <View style={styles.authoritativeNote}>
           <Text style={styles.authoritativeNoteText}>
-            Authoritative pricing is calculated on checkout with any active subscription quota and wallet benefits.
+            {CART_FISH_LIMIT_MESSAGE} Final prices and benefits are calculated at checkout.
           </Text>
         </View>
 
@@ -402,6 +422,10 @@ export default function CartScreen({ routeParams = {}, onNavigate, onGoBack, onC
             !isCheckoutEligible && styles.checkoutButtonDisabled,
           ]}
           onPress={() => {
+            if (hasOverweightItems) {
+              Alert.alert('Quantity Limit', CART_FISH_LIMIT_MESSAGE + ' Reduce or remove any item above the limit.');
+              return;
+            }
             if (!isCheckoutEligible) {
               Alert.alert(
                 'Ineligible Items',
@@ -418,6 +442,8 @@ export default function CartScreen({ routeParams = {}, onNavigate, onGoBack, onC
           <Text style={styles.checkoutButtonText}>
             {isCheckoutEligible
               ? 'Review & Proceed to Booking →'
+              : hasOverweightItems
+              ? 'Adjust weight to check out'
               : 'Remove Ineligible Items to Checkout'}
           </Text>
         </TouchableOpacity>

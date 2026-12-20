@@ -260,7 +260,8 @@ export default function TransactionDetailPage({ params }) {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', fontSize: '13px' }}>
             <div>
               <div style={{ color: '#64748B', fontSize: '11px', textTransform: 'uppercase', marginBottom: '2px' }}>Full Name</div>
-              <div style={{ fontWeight: '600', color: '#0F2C59' }}>{transaction.customer?.name || 'Walk-in Customer'}</div>
+              <div style={{ fontWeight: '600', color: '#0F2C59' }}>{transaction.customer?.name || transaction.bill?.counter_receipt?.walkInName || 'Walk-in Customer'}</div>
+              {transaction.bill?.counter_receipt?.walkInPhone && <small>{transaction.bill.counter_receipt.walkInPhone}</small>}
             </div>
 
             <div>
@@ -363,6 +364,9 @@ export default function TransactionDetailPage({ params }) {
                   <div style={{ color: '#64748B', fontSize: '11px', textTransform: 'uppercase' }}>Authoritative Bill ID</div>
                   <div style={{ fontFamily: 'monospace', fontWeight: '700', fontSize: '15px', color: '#0F2C59' }}>
                     {transaction.bill.manual_bill_id || transaction.bill.bill_number}
+                    {transaction.bill.counter_receipt && <small style={{ display: 'block' }}>
+                      {transaction.bill.counter_receipt.date} · {transaction.bill.counter_receipt.time} · {transaction.bill.counter_receipt.totalKg} kg
+                    </small>}
                   </div>
                 </div>
 

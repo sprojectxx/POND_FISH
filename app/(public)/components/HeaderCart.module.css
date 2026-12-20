@@ -22,7 +22,8 @@
 .summary { flex: none; padding: 16px 20px max(16px, env(safe-area-inset-bottom)); border-top: 1px solid #e2e8f0; }
 .summary p { margin: 7px 0 12px; }
 .primary { display: flex; justify-content: center; align-items: center; width: 100%; min-height: 46px; padding: 10px 14px; border: 0; border-radius: 9px; background: #154883; color: #fff; font-weight: 800; text-decoration: none; cursor: pointer; }
-.primary:hover { background: #0f2c59; }
+.primary:hover:not(:disabled) { background: #0f2c59; }
+.primary:disabled { opacity: .55; cursor: not-allowed; }
 .empty { padding: 24px 0; }
 .empty p { margin: 0 0 14px; }
 .error { color: #991b1b; }

@@ -8,6 +8,7 @@
  * - PondFish Master PRD v2 (Sections 12, 17)
  */
 
+import RefreshIcon from '@/components/ui/RefreshIcon';
 import React, { useState, useEffect, useMemo } from 'react';
 import { AdminSubNav, AdminSelect, AdminTableSkeleton, AdminPagination, AdminPageHeader } from '@/components/ui';
 
@@ -372,21 +373,7 @@ export default function AdminCustomerSubscriptionsPage() {
             disabled={searching || loadingDetails}
             className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh"
           >
-            <svg
-              className={searching ? 'pf-animate-spin' : ''}
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="23 4 23 10 17 10" />
-              <polyline points="1 20 1 14 7 14" />
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-            </svg>
+            <RefreshIcon />
             <span>{searching ? 'Refreshing...' : 'Refresh'}</span>
           </button>
         }
@@ -623,7 +610,6 @@ export default function AdminCustomerSubscriptionsPage() {
                 <th style={{ padding: '14px 20px' }}>Mobile Number</th>
                 <th style={{ padding: '14px 20px' }}>Active Plan</th>
                 <th style={{ padding: '14px 20px' }}>Wallet Credit</th>
-                <th style={{ padding: '14px 20px' }}>Weekly Quota</th>
                 <th style={{ padding: '14px 20px' }}>Valid Till</th>
                 <th style={{ padding: '14px 20px' }}>Status</th>
                 <th style={{ padding: '14px 20px', textAlign: 'right' }}>Actions</th>
@@ -631,7 +617,7 @@ export default function AdminCustomerSubscriptionsPage() {
             </thead>
             <tbody>
               {searching ? (
-                <AdminTableSkeleton columns={8} rows={5} />
+                <AdminTableSkeleton columns={7} rows={5} />
               ) : filteredCustomers.length === 0 ? (
                 <tr>
                   <td colSpan={8} style={{ padding: '64px 20px', textAlign: 'center', color: '#64748B' }}>
@@ -749,17 +735,6 @@ export default function AdminCustomerSubscriptionsPage() {
                             ₹{Number(cust.creditBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                           </span>
                         </div>
-                      </td>
-
-                      {/* Weekly Quota */}
-                      <td style={{ padding: '16px 20px', color: '#0F2C59', fontWeight: '600' }}>
-                        {cust.hasSubscription ? (
-                          <span>
-                            {cust.weeklyQtyUsed || 0} / {cust.weeklyQtyLimitKg || 0} kg
-                          </span>
-                        ) : (
-                          <span style={{ color: '#94A3B8' }}>—</span>
-                        )}
                       </td>
 
                       {/* Expiry Date */}
@@ -1293,21 +1268,7 @@ export default function AdminCustomerSubscriptionsPage() {
                             cursor: loadingLedger ? 'not-allowed' : 'pointer',
                           }}
                         >
-                          <svg
-                            className={loadingLedger ? 'pf-animate-spin' : ''}
-                            width="12"
-                            height="12"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2.2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <polyline points="23 4 23 10 17 10" />
-                            <polyline points="1 20 1 14 7 14" />
-                            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-                          </svg>
+                          <RefreshIcon />
                           <span>{loadingLedger ? 'Refreshing...' : 'Refresh Ledger'}</span>
                         </button>
                       </div>

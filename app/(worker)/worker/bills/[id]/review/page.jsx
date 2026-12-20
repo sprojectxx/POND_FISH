@@ -196,7 +196,7 @@ function BillReviewContent() {
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '24px' }}>
         <Link
-          href={`/worker/bills/capture?customerId=${customerId || billData?.customerId || ''}`}
+          href={'/worker/bills/capture?' + new URLSearchParams({ customerId: customerId || billData?.customerId || '', returnTo: '/worker/bills/' + billId + '/review' }).toString()}
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -450,7 +450,7 @@ function BillReviewContent() {
       {/* Action Footer */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '20px' }}>
         <Link
-          href={`/worker/bills/capture?customerId=${customerId || billData?.customerId || ''}`}
+          href={'/worker/bills/capture?' + new URLSearchParams({ customerId: customerId || billData?.customerId || '', returnTo: '/worker/bills/' + billId + '/review' }).toString()}
           style={{
             display: 'inline-flex',
             alignItems: 'center',

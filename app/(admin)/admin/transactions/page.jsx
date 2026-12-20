@@ -8,6 +8,7 @@
  * - Master PRD v2 (Section 18)
  */
 
+import RefreshIcon from '@/components/ui/RefreshIcon';
 import React, { useState, useEffect, useCallback, useTransition } from 'react';
 import Link from 'next/link';
 import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
@@ -180,24 +181,10 @@ export default function AdminTransactionsPage() {
             disabled={loading}
             className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh-records"
           >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              style={{
+            <RefreshIcon style={{
                 transition: 'transform 0.3s ease',
                 transform: loading ? 'rotate(180deg)' : 'none',
-              }}
-            >
-              <polyline points="23 4 23 10 17 10" />
-              <polyline points="1 20 1 14 7 14" />
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-            </svg>
+              }} />
             <span>Refresh</span>
           </button>
         }
@@ -566,16 +553,12 @@ export default function AdminTransactionsPage() {
           </div>
         )}
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', minWidth: '1200px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+          <table style={{ width: '100%', minWidth: '920px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
             <thead>
               <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', color: '#64748B' }}>
-                <th style={{ padding: '14px 16px', fontWeight: '700', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Transaction ID</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Bill / Booking</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Customer</th>
-                <th style={{ padding: '14px 16px', fontWeight: '700', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Fish Cuts</th>
-                <th style={{ padding: '14px 16px', fontWeight: '700', textAlign: 'right', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Qty (kg)</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', textAlign: 'right', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Bill total</th>
-                <th style={{ padding: '14px 16px', fontWeight: '700', textAlign: 'right', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Wallet credit</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', textAlign: 'right', whiteSpace: 'nowrap', minWidth: '110px', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Amount paid</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Payment Method</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', whiteSpace: 'nowrap', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.05em' }}>Channel / Staff</th>
@@ -586,10 +569,10 @@ export default function AdminTransactionsPage() {
             </thead>
             <tbody>
               {loading ? (
-                <AdminTableSkeleton columns={13} rows={5} />
+                <AdminTableSkeleton columns={9} rows={5} />
               ) : transactions.length === 0 ? (
                 <tr>
-                  <td colSpan="13" style={{ padding: '80px 20px', textAlign: 'center', color: '#64748B' }}>
+                  <td colSpan="9" style={{ padding: '80px 20px', textAlign: 'center', color: '#64748B' }}>
                     <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '56px', height: '56px', borderRadius: '50%', background: '#EFF6FF', color: '#1E56A0', marginBottom: '16px' }}>
                       <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <rect x="2" y="4" width="20" height="16" rx="2" />
@@ -639,7 +622,6 @@ export default function AdminTransactionsPage() {
                     border: '#E2E8F0',
                   };
 
-                  const totalKg = (tx.items || []).reduce((acc, it) => acc + (parseFloat(it.quantityKg) || 0), 0);
 
                   return (
                     <tr
@@ -651,26 +633,6 @@ export default function AdminTransactionsPage() {
                       onMouseEnter={(e) => (e.currentTarget.style.background = '#F8FAFC')}
                       onMouseLeave={(e) => (e.currentTarget.style.background = '#FFFFFF')}
                     >
-                      {/* Transaction ID */}
-                      <td style={{ padding: '14px 16px' }}>
-                        <Link
-                          href={`/admin/transactions/${tx.id}`}
-                          style={{
-                            display: 'inline-block',
-                            background: '#EFF6FF',
-                            color: '#1E56A0',
-                            border: '1px solid #BFDBFE',
-                            padding: '4px 8px',
-                            borderRadius: '6px',
-                            fontFamily: 'monospace',
-                            fontWeight: '700',
-                            fontSize: '12px',
-                            textDecoration: 'none',
-                          }}
-                        >
-                          {tx.transactionNumber}
-                        </Link>
-                      </td>
 
                       {/* Bill ID */}
                       <td style={{ padding: '14px 16px' }}>
@@ -699,39 +661,9 @@ export default function AdminTransactionsPage() {
                         )}
                       </td>
 
-                      {/* Fish Cuts */}
-                      <td style={{ padding: '14px 16px' }}>
-                        {tx.items && tx.items.length > 0 ? (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                            {tx.items.slice(0, 2).map((it, idx) => (
-                              <div key={idx} style={{ fontSize: '12px', color: '#0F2C59' }}>
-                                • {it.fishName} ({it.quantityKg} kg)
-                              </div>
-                            ))}
-                            {tx.items.length > 2 && (
-                              <span style={{ fontSize: '11px', color: '#1E56A0', fontWeight: '600', marginTop: '2px' }}>
-                                +{tx.items.length - 2} more cuts
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <span style={{ color: '#94A3B8', fontSize: '12px' }}>No cuts recorded</span>
-                        )}
-                      </td>
-
-                      {/* Quantity kg */}
-                      <td style={{ padding: '14px 16px', textAlign: 'right', fontWeight: '700', color: '#0F2C59' }}>
-                        {totalKg > 0 ? `${totalKg.toFixed(2)} kg` : '—'}
-                      </td>
-
                       {/* Bill Amount */}
                       <td style={{ padding: '14px 16px', textAlign: 'right', color: '#0F2C59', fontWeight: '600' }}>
                         {formatCurrency(tx.totalBillAmount)}
-                      </td>
-
-                      {/* Subscription Used */}
-                      <td style={{ padding: '14px 16px', textAlign: 'right', color: tx.subCreditUsed > 0 ? '#7C3AED' : '#94A3B8', fontWeight: tx.subCreditUsed > 0 ? '700' : '500' }}>
-                        {tx.subCreditUsed > 0 ? `-${formatCurrency(tx.subCreditUsed)}` : '₹0.00'}
                       </td>
 
                       {/* Paid Amount */}

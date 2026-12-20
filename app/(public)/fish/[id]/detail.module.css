@@ -30,6 +30,7 @@
 .feedback { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; padding: 9px 12px; border-radius: 9px; background: #edf8ef; color: #155a31; font-size: .85rem; }
 .feedback button, .unavailable a { color: #154883; font-weight: 800; text-decoration: underline; }
 .feedback button { display: inline-flex; align-items: center; min-height: 32px; border: 0; background: none; padding: 0; cursor: pointer; }
+.limit { flex-basis: 100%; font-size: .83rem; color: #475569; }
 .error { margin: 0; color: #96191e; }
 .unavailable { margin: 16px 0 0; font-size: .9rem; color: #475569; line-height: 1.5; }
 @media (max-width: 700px) {

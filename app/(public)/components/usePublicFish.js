@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from 'react';
 
-export function usePublicFish() {
-  const [fish, setFish] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+export function usePublicFish({ initialFish, failed = false, serverLoaded = false } = {}) {
+  const [fish, setFish] = useState(initialFish ?? []);
+  const [loading, setLoading] = useState(!initialFish && !failed);
+  const [error, setError] = useState(failed);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (serverLoaded && !attempt) return;
     const controller = new AbortController();
     setLoading(true);
     setError(false);
@@ -29,7 +30,7 @@ export function usePublicFish() {
 
     load();
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, serverLoaded]);
 
   return { fish, loading, error, retry: () => setAttempt((value) => value + 1) };
 }

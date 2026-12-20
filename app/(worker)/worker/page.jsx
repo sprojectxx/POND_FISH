@@ -6,6 +6,7 @@
  * Fast operational overview, real-time counters, quick actions, and active booking queue.
  */
 
+import RefreshIcon from '@/components/ui/RefreshIcon';
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -28,13 +29,13 @@ export default function WorkerDashboardPage() {
     setError(null);
 
     try {
-      const res = await fetch('/api/v1/worker/bookings/today?limit=10', {
+      const res = await fetch('/api/v1/worker/bookings/today?status=ACTIVE&limit=10', {
         credentials: 'include',
       });
 
       const json = await res.json();
       if (!res.ok || !json.success) {
-        if (res.status === 401 || res.status === 403) {
+        if (res.status === 401) {
           localStorage.removeItem('pondfish_worker_token');
           localStorage.removeItem('pondfish_worker_info');
           router.replace('/worker/login');
@@ -55,6 +56,8 @@ export default function WorkerDashboardPage() {
 
   useEffect(() => {
     fetchQueue();
+    window.addEventListener('worker-orders', fetchQueue);
+    return () => window.removeEventListener('worker-orders', fetchQueue);
   }, [fetchQueue]);
 
   function getStatusBadge(status, expiresAt) {
@@ -70,7 +73,7 @@ export default function WorkerDashboardPage() {
       bg = '#E0F2FE';
       color = '#0369A1';
       border = '#BAE6FD';
-      text = 'Ready for Pickup';
+      text = 'Awaiting preparation';
     } else if (display === 'PENDING_COLLECTION') {
       bg = '#FEF3C7';
       color = '#B45309';
@@ -118,6 +121,8 @@ export default function WorkerDashboardPage() {
             Real-time customer bookings queue and counter operations
           </p>
         </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Link className="pf-counter-action" href="/worker/bills/capture">New counter sale</Link>
         <button
           onClick={fetchQueue}
           disabled={loading}
@@ -136,24 +141,23 @@ export default function WorkerDashboardPage() {
             boxShadow: '0 1px 3px rgba(15, 44, 89, 0.05)',
           }}
         >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ animation: loading ? 'spin 1s linear infinite' : 'none' }}>
-            <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
-          </svg>
+          <RefreshIcon style={{ animation: loading ? 'spin 1s linear infinite' : 'none' }} />
           {loading ? 'Refreshing...' : 'Refresh Queue'}
         </button>
+        </div>
       </div>
 
       {/* Metric Summary Cards */}
       <div className="pf-worker-metrics-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '24px' }}>
         <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '16px', padding: '22px', boxShadow: '0 4px 16px rgba(15, 44, 89, 0.04)' }}>
           <div style={{ fontSize: '11px', color: '#64748B', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '8px' }}>
-            Awaiting Collection
+            Awaiting preparation
           </div>
           <div style={{ fontSize: '32px', fontWeight: '900', color: '#1E56A0', lineHeight: 1.1 }}>
-            {counts.confirmed || 0}
+            {loading || error ? '—' : counts.confirmed || 0}
           </div>
           <div style={{ fontSize: '12px', color: '#64748B', marginTop: '6px' }}>
-            Ready for customer arrival
+            Confirmed orders
           </div>
         </div>
 
@@ -162,7 +166,7 @@ export default function WorkerDashboardPage() {
             Preparing in Store
           </div>
           <div style={{ fontSize: '32px', fontWeight: '900', color: '#D97706', lineHeight: 1.1 }}>
-            {counts.pendingCollection || 0}
+            {loading || error ? '—' : counts.pendingCollection || 0}
           </div>
           <div style={{ fontSize: '12px', color: '#64748B', marginTop: '6px' }}>
             Descaling / cutting in progress
@@ -174,7 +178,7 @@ export default function WorkerDashboardPage() {
             Completed Today
           </div>
           <div style={{ fontSize: '32px', fontWeight: '900', color: '#15803D', lineHeight: 1.1 }}>
-            {counts.completedToday || 0}
+            {loading || error ? '—' : counts.completedToday || 0}
           </div>
           <div style={{ fontSize: '12px', color: '#64748B', marginTop: '6px' }}>
             Handed over to customers
@@ -186,124 +190,12 @@ export default function WorkerDashboardPage() {
             Expired / Void
           </div>
           <div style={{ fontSize: '32px', fontWeight: '900', color: '#DC2626', lineHeight: 1.1 }}>
-            {counts.expired || 0}
+            {loading || error ? '—' : counts.expired || 0}
           </div>
           <div style={{ fontSize: '12px', color: '#64748B', marginTop: '6px' }}>
             Lapsed 48-hour pickup window
           </div>
         </div>
-      </div>
-
-      {/* Quick Action Buttons */}
-      <div className="pf-worker-action-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '28px' }}>
-        <Link
-          id="btn-worker-instore-sale"
-          href="/worker/customers"
-          style={{
-            textDecoration: 'none',
-            background: 'linear-gradient(135deg, #15803D, #16A34A)',
-            borderRadius: '14px',
-            padding: '20px',
-            color: '#FFFFFF',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '16px',
-            boxShadow: '0 6px 18px rgba(22, 163, 74, 0.25)',
-          }}
-        >
-          <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: 'rgba(255, 255, 255, 0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="9" cy="21" r="1" /><circle cx="20" cy="21" r="1" />
-              <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
-            </svg>
-          </div>
-          <div>
-            <div style={{ fontSize: '15px', fontWeight: '800' }}>In-Store Counter Sale</div>
-            <div style={{ fontSize: '12px', opacity: 0.9 }}>Scale slip OCR & cash checkout</div>
-          </div>
-        </Link>
-
-        <Link
-          id="btn-worker-customer-search"
-          href="/worker/customers"
-          style={{
-            textDecoration: 'none',
-            background: '#FFFFFF',
-            border: '1px solid #E2E8F0',
-            borderRadius: '14px',
-            padding: '20px',
-            color: '#0F2C59',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '16px',
-            boxShadow: '0 4px 16px rgba(15, 44, 89, 0.04)',
-          }}
-        >
-          <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: '#F0F5FA', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1E56A0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" />
-              <path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" />
-            </svg>
-          </div>
-          <div>
-            <div style={{ fontSize: '15px', fontWeight: '800', color: '#0F2C59' }}>Customer Search</div>
-            <div style={{ fontSize: '12px', color: '#64748B' }}>Lookup subscriptions & credit</div>
-          </div>
-        </Link>
-
-        <Link
-          id="btn-worker-scan-qr"
-          href="/worker/bookings/scan"
-          style={{
-            textDecoration: 'none',
-            background: 'linear-gradient(135deg, #1E56A0, #2563EB)',
-            borderRadius: '14px',
-            padding: '20px',
-            color: '#FFFFFF',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '16px',
-            boxShadow: '0 6px 18px rgba(30, 86, 160, 0.25)',
-          }}
-        >
-          <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: 'rgba(255, 255, 255, 0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" />
-              <rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" />
-            </svg>
-          </div>
-          <div>
-            <div style={{ fontSize: '15px', fontWeight: '800' }}>Scan Booking QR</div>
-            <div style={{ fontSize: '12px', opacity: 0.9 }}>Camera pickup ticket verify</div>
-          </div>
-        </Link>
-
-        <Link
-          id="btn-worker-booking-lookup"
-          href="/worker/bookings/search"
-          style={{
-            textDecoration: 'none',
-            background: '#FFFFFF',
-            border: '1px solid #E2E8F0',
-            borderRadius: '14px',
-            padding: '20px',
-            color: '#0F2C59',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '16px',
-            boxShadow: '0 4px 16px rgba(15, 44, 89, 0.04)',
-          }}
-        >
-          <div style={{ width: '44px', height: '44px', borderRadius: '10px', background: '#F0F5FA', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1E56A0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-          </div>
-          <div>
-            <div style={{ fontSize: '15px', fontWeight: '800', color: '#0F2C59' }}>Booking Lookup</div>
-            <div style={{ fontSize: '12px', color: '#64748B' }}>Search by code, name, phone</div>
-          </div>
-        </Link>
       </div>
 
       {/* Active Booking Queue Card */}
@@ -319,7 +211,7 @@ export default function WorkerDashboardPage() {
           }}
         >
           <h2 style={{ fontSize: '16px', fontWeight: '800', margin: 0, color: '#0F2C59' }}>
-            Today's Active Store Bookings ({bookings.length})
+            Today's Active Store Bookings {!error && !loading && '(' + bookings.length + ')'}
           </h2>
           <Link
             href="/worker/bookings"
@@ -400,6 +292,7 @@ export default function WorkerDashboardPage() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
                       <span style={{ fontSize: '15px', fontWeight: '900', color: '#0F2C59', fontFamily: 'monospace' }}>
                         {booking.booking_code}
+                        {booking.claimed_name && <small style={{ display: 'block' }}>Claimed by {booking.claimed_name}</small>}
                       </span>
                       {getStatusBadge(booking.status, booking.expires_at)}
                     </div>

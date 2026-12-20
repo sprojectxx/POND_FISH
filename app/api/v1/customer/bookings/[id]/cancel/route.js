@@ -1,10 +1,3 @@
-/**
- * Customer Booking Cancellation Endpoint
- * POST /api/v1/customer/bookings/[id]/cancel
- * Traceability: PondFish API Spec (Section 39) & Core Engines Spec (Section 14.9)
- * Cancels booking and releases reserved stock and subscription credit atomically.
- */
-
 import { NextResponse } from 'next/server';
 const { verifySessionToken } = require('../../../../../../../lib/engines/customer');
 const { cancelBooking } = require('../../../../../../../lib/engines/booking');
@@ -28,72 +21,15 @@ function authenticateRequest(request) {
   }
 }
 
-export async function POST(request, { params }) {
+export async function POST(request) {
   try {
-    const session = authenticateRequest(request);
-    const { id: bookingId } = await params;
-
-    const cancelledBooking = await cancelBooking({
-      customerId: session.customerId,
-      bookingId,
-    });
-
-    return NextResponse.json({
-      success: true,
-      data: cancelledBooking,
-      message: cancelledBooking.is_demo ? 'Demo booking cancelled.' : 'Booking cancelled successfully. Reserved stock has been released.',
-      timestamp: new Date().toISOString(),
-    });
+    authenticateRequest(request);
+    await cancelBooking();
   } catch (error) {
-    if (error.code === 'UNAUTHORIZED') {
-      return NextResponse.json(
-        {
-          success: false,
-          error: {
-            code: 'UNAUTHORIZED',
-            message: 'A valid customer authentication session is required.',
-          },
-        },
-        { status: 401 }
-      );
-    }
-
-    if (error.code === 'BOOKING_NOT_FOUND') {
-      return NextResponse.json(
-        {
-          success: false,
-          error: {
-            code: 'BOOKING_NOT_FOUND',
-            message: 'Booking not found or access denied.',
-          },
-        },
-        { status: 404 }
-      );
-    }
-
-    if (['BOOKING_ALREADY_COMPLETED', 'BOOKING_ALREADY_CANCELLED', 'BOOKING_ALREADY_EXPIRED'].includes(error.code)) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: {
-            code: error.code,
-            message: error.message,
-          },
-        },
-        { status: 400 }
-      );
-    }
-
-    console.error('[API ERROR] POST /api/v1/customer/bookings/[id]/cancel:', error.message);
-    return NextResponse.json(
-      {
-        success: false,
-        error: {
-          code: 'BOOKING_CANCEL_FAILED',
-          message: error.message || 'Unable to cancel booking at this time.',
-        },
-      },
-      { status: 500 }
-    );
+    const unauthorized = error.code === 'UNAUTHORIZED';
+    return NextResponse.json({
+      success: false,
+      error: { code: error.code, message: unauthorized ? 'Authentication required.' : error.message },
+    }, { status: unauthorized ? 401 : error.status || 500 });
   }
 }

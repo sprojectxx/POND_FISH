@@ -1,0 +1,26 @@
+.page { max-width: 920px; margin: 0 auto 56px; color: #123453; }
+.page h1 { font-size: 1.55rem; margin: 12px 0; }
+.page h2 { font-size: 1.1rem; margin: 0 0 8px; }
+.form { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 18px;
+  background: white; border: 1px solid #d6e4ef; border-radius: 14px; margin: 14px 0; font-size: 14px; color: #173758; }
+.form label { display: grid; gap: 6px; flex: 1 1 120px; min-width: 0; font-weight: 600; }
+.form input, .form select, .form button { font: inherit; min-height: 42px; padding: 9px 12px;
+  border: 1px solid #b8cddd; border-radius: 8px; background: white; color: inherit; max-width: 100%; min-width: 0; }
+.form button { font-weight: 700; color: #fff; background: #155394; border-color: transparent; cursor: pointer; }
+.form button:disabled { opacity: .55; cursor: default; }
+.form button.secondary { color: #164e86; background: #eef6fe; }
+.form [aria-invalid=true], .form .check { border-color: #bf7204; background: #fff8e6; }
+.page [role=alert], .form [role=alert] { color: #982d20; background: #fff3ee; padding: 12px; border-radius: 8px; }
+.row { display: flex; width: 100%; gap: 12px; align-items: center; flex-wrap: wrap; border-top: 1px solid #e5edf3; padding: 12px 0; }
+.row > div { flex: 2 1 190px; }
+.saleRow { align-items: flex-start; }
+.saleRow > button { margin-top: 23px; }
+.saleRow > .valueField { display: grid; gap: 6px; flex: 1 1 120px; min-width: 0; font-weight: 600; }
+.form .calculated { min-height: 42px; display: flex; align-items: center; padding: 9px 12px;
+  border: 1px solid #d6e4ef; border-radius: 8px; background: #f4f8fc; color: #173758; }
+@media (max-width: 420px) { .saleRow > button { margin-top: 0; } }
+.row small { display: block; margin-top: 4px; color: #48617b; }
+.form .full { width: 100%; flex-basis: 100%; }
+.form img { max-height: 360px; max-width: 100%; object-fit: contain; }
+.form input[type=checkbox] { min-height: auto; width: 18px; height: 18px; vertical-align: middle; }
+.form .inline { display: block; flex-basis: 100%; }

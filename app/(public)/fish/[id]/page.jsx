@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { CART_FISH_MAX_KG, CART_FISH_LIMIT_MESSAGE } from '../../../../lib/cart-limit';
 import { useParams } from 'next/navigation';
 import EmptyState from '../../components/EmptyState';
 import ErrorState from '../../components/ErrorState';
@@ -24,7 +25,7 @@ export default function FishDetailPage() {
   const [imageError, setImageError] = useState(false);
   const [weightKg, setWeightKg] = useState(1);
   const [addedWeight, setAddedWeight] = useState(null);
-  const [cartError, setCartError] = useState(false);
+  const [cartError, setCartError] = useState('');
 
   async function fetchDetails() {
     if (!id) return;
@@ -50,7 +51,7 @@ export default function FishDetailPage() {
     setImageError(false);
     setWeightKg(1);
     setAddedWeight(null);
-    setCartError(false);
+    setCartError('');
     fetchDetails();
   }, [id]);
 
@@ -66,17 +67,25 @@ export default function FishDetailPage() {
   const availability = !inStock ? 'out' : bookOnline ? 'online' : 'store';
 
   const adjustWeight = (delta) => {
-    setWeightKg((prev) => Math.min(10, Math.max(0.5, prev + delta)));
+    setCartError('');
+    setWeightKg((prev) => Math.min(CART_FISH_MAX_KG, Math.max(0.5, prev + delta)));
   };
 
   function addToCart() {
     if (!bookOnline || !fish) return;
+    setAddedWeight(null);
     try {
       const raw = localStorage.getItem('pondfish_web_cart');
       const cart = raw ? JSON.parse(raw) : [];
       const existing = cart.find((item) => item.fishId === fish.id);
+      const combinedWeight = Number((Number(existing?.weightKg ?? 0) + weightKg).toFixed(2));
+      if (!Number.isFinite(combinedWeight)) throw new Error('Invalid saved cart weight');
+      if (combinedWeight > CART_FISH_MAX_KG) {
+        setCartError(CART_FISH_LIMIT_MESSAGE + (existing ? ' You already have ' + existing.weightKg + ' kg in your cart.' : ''));
+        return;
+      }
       if (existing) {
-        existing.weightKg = Math.round((Number(existing.weightKg || 0) + weightKg) * 2) / 2;
+        existing.weightKg = combinedWeight;
         existing.unitPrice = effectivePrice;
       } else {
         cart.push({
@@ -92,10 +101,10 @@ export default function FishDetailPage() {
       }
       localStorage.setItem('pondfish_web_cart', JSON.stringify(cart));
       window.dispatchEvent(new CustomEvent('pondfish-cart-updated', { detail: { cart } }));
-      setCartError(false);
+      setCartError('');
       setAddedWeight(weightKg);
     } catch {
-      setCartError(true);
+      setCartError('Could not add to cart. Please try again.');
     }
   }
 
@@ -159,8 +168,9 @@ export default function FishDetailPage() {
                   <div className={styles.stepper} role="group" aria-labelledby="fish-weight-label">
                     <button type="button" onClick={() => adjustWeight(-0.5)} disabled={weightKg <= 0.5} aria-label="Decrease weight by 0.5 kg">&minus;</button>
                     <span aria-live="polite">{weightKg} kg</span>
-                    <button type="button" onClick={() => adjustWeight(0.5)} disabled={weightKg >= 10} aria-label="Increase weight by 0.5 kg">+</button>
+                    <button type="button" onClick={() => adjustWeight(0.5)} disabled={weightKg >= CART_FISH_MAX_KG} aria-label="Increase weight by 0.5 kg">+</button>
                   </div>
+                  <span className={styles.limit}>Maximum {CART_FISH_MAX_KG} kg per fish.</span>
                 </div>
 
                 <div className={styles.purchaseRow}>
@@ -172,7 +182,7 @@ export default function FishDetailPage() {
                   <button type="button" className={styles.addButton} onClick={addToCart}>Add to cart</button>
                 </div>
 
-                {cartError && <p className={styles.error} role="alert">Could not add to cart. Please try again.</p>}
+                {cartError && <p className={styles.error} role="alert">{cartError}</p>}
                 {addedWeight !== null && (
                   <div className={styles.feedback}>
                     <span role="status">{addedWeight} kg added to your cart.</span>

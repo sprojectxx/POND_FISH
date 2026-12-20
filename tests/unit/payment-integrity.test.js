@@ -824,49 +824,11 @@ function projectColumns(sql, row) {
   // -------------------------------------------------------------------------
   // 3. Keep Gateway Refunds Separate from Internal Credit Restoration
   // -------------------------------------------------------------------------
-  await t.test('3.1 cancelBooking restores internal credit without marking gateway payments REFUNDED', async () => {
-    const executedSql = [];
-
-    await withMockPgClient(async (sql, params) => {
-      executedSql.push(sql);
-      if (sql.includes('SELECT * FROM bookings')) {
-        return {
-          rows: [{
-            id: 'booking-uuid-1',
-            customer_id: 'cust-1',
-            status: 'CONFIRMED',
-            booking_code: 'BK-100',
-            sub_credit_used: 100,
-            razorpay_paid: 300,
-          }],
-        };
-      }
-      if (sql.includes('SELECT * FROM booking_items')) {
-        return { rows: [] };
-      }
-      if (sql.includes('customer_subscriptions')) {
-        return { rows: [{ id: 'sub-1', credit_balance: 200, status: 'ACTIVE' }] };
-      }
-      if (sql.includes('UPDATE bookings')) {
-        return { rows: [{ id: 'booking-uuid-1', status: 'CANCELLED' }] };
-      }
-      return { rows: [] };
-    }, async () => {
-      const result = await bookingEngine.cancelBooking({
-        customerId: 'cust-1',
-        bookingId: 'booking-uuid-1',
-      });
-
-      assert.strictEqual(result.status, 'CANCELLED');
-
-      // Critical Invariant: payments table must NEVER be updated to REFUNDED
-      const paymentRefundSql = executedSql.find(s => s.includes('UPDATE payments') && s.includes('REFUNDED'));
-      assert.strictEqual(paymentRefundSql, undefined, 'cancelBooking must NOT alter payment status to REFUNDED');
-
-      // Internal credit restoration was executed
-      const creditRestoreSql = executedSql.find(s => s.includes('subscription_credit_ledger'));
-      assert.ok(creditRestoreSql, 'Internal credit restoration was recorded in subscription_credit_ledger');
-    });
+  await t.test('3.1 customers cannot cancel paid or unpaid orders', async () => {
+    for (const paid of [false, true]) {
+      await assert.rejects(bookingEngine.cancelBooking({ customerId: 'cust-1', bookingId: 'booking-1', paid }),
+        { code: 'CUSTOMER_CANCELLATION_DISABLED', status: 403 });
+    }
   });
 
   await t.test('3.2 expireBooking restores internal credit without marking gateway payments REFUNDED', async () => {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import CustomerAuthModal from '../components/CustomerAuthModal';
@@ -41,7 +41,12 @@ function AccountPageContent() {
   const [errorMsg, setErrorMsg] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
 
-  const [bookings, setBookings] = useState([]);
+  const [bookingHistory, setBookingHistory] = useState(null);
+  const [bookingRetry, setBookingRetry] = useState(0);
+  const bookingHeading = useRef(null);
+  const currentHistory = bookingHistory?.token === session?.token ? bookingHistory : null;
+  const bookingStatus = currentHistory?.status ?? 'loading';
+  const bookings = currentHistory?.items ?? [];
   const [bookingFilter, setBookingFilter] = useState('ALL');
   const [expandedBookingId, setExpandedBookingId] = useState(null);
 
@@ -51,7 +56,6 @@ function AccountPageContent() {
   const [profileData, setProfileData] = useState(null);
   const [transactions, setTransactions] = useState(null);
   const [savingProfile, setSavingProfile] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
 
   const syncSession = useCallback(() => {
     setSession(getCustomerSession());
@@ -83,18 +87,13 @@ function AccountPageContent() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [bookingsRes, subRes, ledgerRes, profRes, txRes] = await Promise.all([
-        customerFetch('/api/v1/customer/bookings'),
+      const [subRes, ledgerRes, profRes, txRes] = await Promise.all([
         customerFetch('/api/v1/customer/subscription'),
         customerFetch('/api/v1/customer/subscription/ledger'),
         customerFetch('/api/v1/customer/profile'),
         customerFetch('/api/v1/customer/transactions'),
       ]);
 
-      if (bookingsRes.ok) {
-        const b = bookingsRes.data?.data?.bookings ?? bookingsRes.data?.data;
-        setBookings(Array.isArray(b) ? b : []);
-      }
       setSubscriptionData(subRes.ok ? subRes.data?.data ?? null : null);
       const entries = ledgerRes.ok ? ledgerRes.data?.data?.entries ?? ledgerRes.data?.data : null;
       setLedger(Array.isArray(entries) ? entries : null);
@@ -123,25 +122,35 @@ function AccountPageContent() {
     }
   }, [session?.token, fetchAccountData]);
 
-  const handleCancelBooking = async (bookingId) => {
-    if (cancelling) return;
-    setCancelling(true);
-    setErrorMsg(null);
-    setSuccessMsg(null);
-    try {
-      const res = await customerFetch(`/api/v1/customer/bookings/${encodeURIComponent(bookingId)}/cancel`, {
-        method: 'POST',
-        body: JSON.stringify({}),
-      });
-      if (!res.ok || !res.data?.success) throw new Error(res.data?.error?.message || 'Could not cancel booking.');
-      setSuccessMsg('Booking cancelled.');
-      await fetchAccountData();
-    } catch (err) {
-      setErrorMsg(err.message || 'Could not cancel booking.');
-    } finally {
-      setCancelling(false);
+  useEffect(() => {
+    const token = session?.token;
+    if (!token) {
+      setBookingHistory(null);
+      return;
     }
-  };
+    const controller = new AbortController();
+    setBookingHistory(null);
+
+    async function loadBookingHistory() {
+      try {
+        const res = await customerFetch('/api/v1/customer/bookings', { signal: controller.signal });
+        if (controller.signal.aborted || getCustomerSession()?.token !== token) return;
+        const items = res.data?.data?.bookings ?? res.data?.data;
+        if (!res.ok || res.data?.success === false || !Array.isArray(items)) {
+          setBookingHistory({ token, status: 'error' });
+          return;
+        }
+        setBookingHistory({ token, status: 'ready', items });
+      } catch {
+        if (!controller.signal.aborted && getCustomerSession()?.token === token) {
+          setBookingHistory({ token, status: 'error' });
+        }
+      }
+    }
+
+    loadBookingHistory();
+    return () => controller.abort();
+  }, [session?.token, bookingRetry]);
 
   const handleSaveProfile = async (draft) => {
     if (savingProfile) return false;
@@ -223,7 +232,7 @@ function AccountPageContent() {
               type="button"
               onClick={() => {
                 clearCustomerSession();
-                setBookings([]);
+                setBookingHistory(null);
                 setSubscriptionData(null);
                 setLedger(null);
                 setProfileData(null);
@@ -311,7 +320,7 @@ function AccountPageContent() {
             <div className="pf-account-kpi-card">
               <div className="pf-account-kpi-label">Total Bookings</div>
               <div className="pf-account-kpi-value" style={{ color: '#1e56a0' }}>
-                {bookings.length}
+                {bookingStatus === 'ready' ? bookings.length : bookingStatus === 'error' ? 'Unavailable' : '…'}
               </div>
             </div>
           </div>
@@ -347,7 +356,7 @@ function AccountPageContent() {
             </div>
           )}
 
-          {loading ? (
+          {loading && activeTab !== 'bookings' ? (
             <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '36px', textAlign: 'center', color: '#64748b', fontSize: '14px', fontWeight: '600' }}>
               Loading your PondFish account...
             </div>
@@ -357,34 +366,49 @@ function AccountPageContent() {
               {activeTab === 'bookings' && (
                 <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '24px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
-                    <h2 style={{ fontSize: '18px', fontWeight: '800', margin: 0 }}>Booking History</h2>
-                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                      {BOOKING_FILTERS.map(([st, label]) => (
-                        <button
-                          key={st}
-                          type="button"
-                          aria-pressed={bookingFilter === st}
-                          onClick={() => setBookingFilter(st)}
-                          style={{
-                            padding: '6px 12px',
-                            borderRadius: '8px',
-                            border: bookingFilter === st ? '1px solid #1e56a0' : '1px solid #cbd5e1',
-                            background: bookingFilter === st ? '#1e56a0' : '#ffffff',
-                            color: bookingFilter === st ? '#ffffff' : '#475569',
-                            fontSize: '12px',
-                            fontWeight: '700',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
+                    <h2 ref={bookingHeading} tabIndex={-1} style={{ fontSize: '18px', fontWeight: '800', margin: 0 }}>Booking History</h2>
+                    {bookingStatus === 'ready' && bookings.length > 0 && (
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        {BOOKING_FILTERS.map(([st, label]) => (
+                          <button
+                            key={st}
+                            type="button"
+                            aria-pressed={bookingFilter === st}
+                            onClick={() => setBookingFilter(st)}
+                            style={{
+                              padding: '6px 12px',
+                              borderRadius: '8px',
+                              border: bookingFilter === st ? '1px solid #1e56a0' : '1px solid #cbd5e1',
+                              background: bookingFilter === st ? '#1e56a0' : '#ffffff',
+                              color: bookingFilter === st ? '#ffffff' : '#475569',
+                              fontSize: '12px',
+                              fontWeight: '700',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
-                  {filteredBookings.length === 0 ? (
-                    <div style={{ padding: '24px 0', color: '#64748b', fontSize: '14px' }}>
-                      No bookings found for this filter.
+                  {bookingStatus === 'loading' ? (
+                    <p role="status">Loading your booking history…</p>
+                  ) : bookingStatus === 'error' ? (
+                    <div style={{ background: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B', padding: '16px', borderRadius: '10px' }}>
+                      <p role="alert" style={{ margin: '0 0 12px' }}>
+                        Could not load your booking history. Please try again.
+                      </p>
+                      <button type="button" className="pf-tab-btn" onClick={() => {
+                        bookingHeading.current?.focus();
+                        setBookingHistory(null);
+                        setBookingRetry(value => value + 1);
+                      }}>Retry booking history</button>
+                    </div>
+                  ) : filteredBookings.length === 0 ? (
+                    <div role="status" style={{ padding: '24px 0', color: '#64748b', fontSize: '14px' }}>
+                      {bookings.length === 0 ? 'No bookings yet.' : 'No bookings found for this filter.'}
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -394,8 +418,6 @@ function AccountPageContent() {
                           booking={booking}
                           expanded={expandedBookingId === booking.id}
                           onToggle={() => setExpandedBookingId(current => current === booking.id ? null : booking.id)}
-                          onCancel={handleCancelBooking}
-                          cancelling={cancelling}
                         />
                       ))}
                     </div>
@@ -422,10 +444,7 @@ function AccountPageContent() {
       <CustomerAuthModal
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
-        onSuccess={() => {
-          syncSession();
-          fetchAccountData();
-        }}
+        onSuccess={syncSession}
       />
     </div>
   );

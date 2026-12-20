@@ -12,7 +12,7 @@ import { useRouter } from 'next/navigation';
 
 const STATUS_TABS = [
   { key: 'ALL', label: 'All Bookings' },
-  { key: 'CONFIRMED', label: 'Ready for Pickup' },
+  { key: 'CONFIRMED', label: 'Awaiting preparation' },
   { key: 'PENDING_COLLECTION', label: 'Preparing' },
   { key: 'COMPLETED', label: 'Completed' },
   { key: 'EXPIRED', label: 'Expired' },
@@ -37,7 +37,7 @@ export default function WorkerBookingQueuePage() {
 
       const json = await res.json();
       if (!res.ok || !json.success) {
-        if (res.status === 401 || res.status === 403) {
+        if (res.status === 401) {
           localStorage.removeItem('pondfish_worker_token');
           localStorage.removeItem('pondfish_worker_info');
           router.replace('/worker/login');
@@ -57,6 +57,8 @@ export default function WorkerBookingQueuePage() {
 
   useEffect(() => {
     fetchBookings();
+    window.addEventListener('worker-orders', fetchBookings);
+    return () => window.removeEventListener('worker-orders', fetchBookings);
   }, [fetchBookings]);
 
   function getStatusBadge(status, expiresAt) {
@@ -72,7 +74,7 @@ export default function WorkerBookingQueuePage() {
       bg = '#E0F2FE';
       color = '#0369A1';
       border = '#BAE6FD';
-      text = 'Ready for Pickup';
+      text = 'Awaiting preparation';
     } else if (display === 'PENDING_COLLECTION') {
       bg = '#FEF3C7';
       color = '#B45309';
@@ -248,6 +250,7 @@ export default function WorkerBookingQueuePage() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
                       <span style={{ fontSize: '15px', fontWeight: '900', color: '#0F2C59', fontFamily: 'monospace' }}>
                         {booking.booking_code}
+                        {booking.claimed_name && <small style={{ display: 'block' }}>Claimed by {booking.claimed_name}</small>}
                       </span>
                       {getStatusBadge(booking.status, booking.expires_at)}
                     </div>

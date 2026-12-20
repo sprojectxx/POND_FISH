@@ -34,6 +34,7 @@ export async function GET(request) {
       data: {
         worker: {
           id: worker.id,
+          storeId: session.storeId,
           name: worker.name,
           mobileNumber: worker.mobile_number,
           active: worker.active,

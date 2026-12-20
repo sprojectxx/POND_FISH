@@ -45,6 +45,14 @@ export async function POST(request) {
       items = [],
     } = body;
 
+    if (body.receipt) {
+      const transaction = await finalizePhysicalPurchaseAtomic({
+        workerId: worker.id, workerStoreId: worker.store_id, customerId: customerId || null,
+        paymentMethod, receipt: body.receipt, quote: body.quote, confirmed: body.confirmed,
+      });
+      return NextResponse.json({ success: true, data: transaction });
+    }
+
     if (!billId) {
       return NextResponse.json(
         { success: false, error: { code: 'BILL_ID_REQUIRED', message: 'Bill ID is required to finalize transaction.' } },
@@ -140,7 +148,8 @@ export async function POST(request) {
     if (error.code === 'UNAUTHORIZED' || error.code === 'SESSION_EXPIRED' || error.code === 'SESSION_REVOKED' || error.code === 'WORKER_NOT_FOUND') status = 401;
     else if (error.code === 'FORBIDDEN' || error.code === 'WORKER_ACCOUNT_DISABLED' || error.code === 'CUSTOMER_BILL_MISMATCH' || error.code === 'STORE_MISMATCH') status = 403;
     else if (error.code === 'BILL_NOT_FOUND' || error.code === 'CUSTOMER_NOT_FOUND') status = 404;
-    else if (error.code === 'BILL_ALREADY_PROCESSED') status = 409;
+    else if (['BILL_ALREADY_PROCESSED', 'INSUFFICIENT_INVENTORY', '23505'].includes(error.code)) status = 409;
+    else if (error.code === '22P02') status = 400;
     else if (error.code === 'BILL_NUMBER_MISSING' || error.code === 'INVALID_PAYMENT_SIGNATURE' || error.code === 'PAYMENT_REQUIRED' || error.code === 'BILL_ID_REQUIRED' || error.code === 'CUSTOMER_ID_REQUIRED' || error.code === 'BILL_REVIEW_REQUIRED' || error.code === 'INVALID_ITEM_QUANTITY' || error.code === 'INVALID_FISH_ITEM' || error.code === 'NO_ITEMS_FOUND') status = 400;
 
     console.error('[API ERROR] POST /api/v1/worker/transactions/commit:', error.message);
@@ -149,7 +158,7 @@ export async function POST(request) {
         success: false,
         error: {
           code: error.code || 'TRANSACTION_COMMIT_FAILED',
-          message: error.message || 'Unable to finalize transaction.',
+          message: status >= 500 ? 'Unable to finalize transaction.' : error.message,
         },
       },
       { status }

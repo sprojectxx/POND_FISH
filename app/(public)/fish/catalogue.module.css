@@ -253,6 +253,8 @@
 }
 
 .skeletonBody {
+  min-height: clamp(130px, 13vw, 158px);
+  align-content: space-between;
   display: grid;
   gap: 10px;
   padding: clamp(10px, 2vw, 18px);

@@ -5,6 +5,7 @@
  * Traceability: PondFish Page-by-Page UI Specification Admin Portal (Section 55-58)
  */
 
+import RefreshIcon from '@/components/ui/RefreshIcon';
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { AdminSubNav, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
@@ -210,11 +211,7 @@ export default function AdminCategoriesPage() {
               onClick={fetchCategories}
               className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="23 4 23 10 17 10" />
-                <polyline points="1 20 1 14 7 14" />
-                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-              </svg>
+              <RefreshIcon />
               <span>Refresh</span>
             </button>
             <button
@@ -323,7 +320,6 @@ export default function AdminCategoriesPage() {
             <thead>
               <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', color: '#64748B' }}>
                 <th style={{ padding: '14px 18px', fontWeight: '600', whiteSpace: 'nowrap' }}>Category Name</th>
-                <th style={{ padding: '14px 18px', fontWeight: '600', whiteSpace: 'nowrap' }}>Description</th>
                 <th style={{ padding: '14px 18px', fontWeight: '600', whiteSpace: 'nowrap' }}>Assigned Varieties</th>
                 <th style={{ padding: '14px 18px', fontWeight: '600', whiteSpace: 'nowrap' }}>Display Order</th>
                 <th style={{ padding: '14px 18px', fontWeight: '600', whiteSpace: 'nowrap' }}>Status</th>
@@ -332,10 +328,10 @@ export default function AdminCategoriesPage() {
             </thead>
             <tbody>
               {loading ? (
-                <AdminTableSkeleton columns={6} rows={4} />
+                <AdminTableSkeleton columns={5} rows={4} />
               ) : categories.length === 0 ? (
                 <tr>
-                  <td colSpan="6" style={{ padding: '48px 24px', textAlign: 'center', color: '#64748B' }}>
+                  <td colSpan="5" style={{ padding: '48px 24px', textAlign: 'center', color: '#64748B' }}>
                     <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: '#EFF6FF', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px', color: '#1E56A0' }}>
                       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
@@ -379,10 +375,6 @@ export default function AdminCategoriesPage() {
                         </div>
                         <span style={{ fontSize: '13.5px' }}>{cat.name}</span>
                       </div>
-                    </td>
-
-                    <td style={{ padding: '14px 18px', color: '#64748B', maxWidth: '300px' }}>
-                      {cat.description || <span style={{ color: '#94A3B8', fontStyle: 'italic' }}>No description</span>}
                     </td>
 
                     <td style={{ padding: '14px 18px' }}>

@@ -8,6 +8,8 @@
  * - Slice 16 Scope: Admin Booking Visibility, Search, Filtering, Detail & Operational Cancellation
  */
 
+import OrderAssignment from '@/components/ui/OrderAssignment';
+import RefreshIcon from '@/components/ui/RefreshIcon';
 import React, { useState, useEffect, useCallback, useTransition } from 'react';
 import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
@@ -257,24 +259,10 @@ export default function AdminBookingsPage() {
             disabled={loading}
             className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh-records"
           >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              style={{
+            <RefreshIcon style={{
                 transition: 'transform 0.3s ease',
                 transform: loading ? 'rotate(180deg)' : 'none',
-              }}
-            >
-              <polyline points="23 4 23 10 17 10" />
-              <polyline points="1 20 1 14 7 14" />
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-            </svg>
+              }} />
             <span>Refresh</span>
           </button>
         }
@@ -600,17 +588,16 @@ export default function AdminBookingsPage() {
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Fish &amp; Quantity</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Order Value</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Status</th>
-                <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Created</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Pickup deadline / Collected</th>
                 <th style={{ padding: '14px 16px', fontWeight: '700', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <AdminTableSkeleton columns={8} rows={5} />
+                <AdminTableSkeleton columns={7} rows={5} />
               ) : bookings.length === 0 ? (
                 <tr>
-                  <td colSpan="8" style={{ padding: '80px 20px', textAlign: 'center' }}>
+                  <td colSpan="7" style={{ padding: '80px 20px', textAlign: 'center' }}>
                     <div style={{
                       width: '64px',
                       height: '64px',
@@ -689,6 +676,7 @@ export default function AdminBookingsPage() {
                           fontSize: '12px',
                         }}>
                           {b.booking_code}
+                          {b.claimed_name && <small style={{ display: 'block' }}>Claimed by {b.claimed_name}</small>}
                         </div>
                         <div style={{ fontSize: '11px', color: '#94A3B8', fontFamily: 'monospace', marginTop: '4px' }}>
                           {b.is_demo ? 'Demo · No charge' : null}
@@ -746,14 +734,6 @@ export default function AdminBookingsPage() {
                           <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: cfg.text }} />
                           <span>{cfg.label}</span>
                         </span>
-                      </td>
-
-                      {/* Created */}
-                      <td style={{ padding: '14px 16px', color: '#475569', fontSize: '12px' }}>
-                        <div style={{ fontWeight: '600', color: '#0F2C59' }}>{new Date(b.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}</div>
-                        <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
-                          {new Date(b.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
-                        </div>
                       </td>
 
                       {/* Expiry / Collection Time */}
@@ -981,6 +961,12 @@ export default function AdminBookingsPage() {
                       <div style={{ fontSize: '13px', color: '#38BDF8', fontWeight: '700', marginTop: '4px' }}>
                         {bookingDetail.is_demo ? 'Demo · No charge' : 'Online Customer Portal'}
                       </div>
+                    {['CONFIRMED', 'PENDING_COLLECTION'].includes(bookingDetail.status) && (
+                      <OrderAssignment admin order={bookingDetail} onChange={() => {
+                        fetchBookings(pagination.page);
+                        return openDetail(bookingDetail.id);
+                      }} />
+                    )}
                     </div>
                   </div>
 

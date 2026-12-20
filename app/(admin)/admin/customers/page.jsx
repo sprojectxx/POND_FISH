@@ -5,6 +5,7 @@
  * Traceability: PondFish Page-by-Page UI Specification Admin Portal (Section 79-89)
  */
 
+import RefreshIcon from '@/components/ui/RefreshIcon';
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { AdminSubNav, AdminPagination, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
@@ -160,21 +161,7 @@ export default function AdminCustomersPage() {
             disabled={loading}
             className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh"
           >
-            <svg
-              className={loading ? 'pf-animate-spin' : ''}
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="23 4 23 10 17 10" />
-              <polyline points="1 20 1 14 7 14" />
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-            </svg>
+            <RefreshIcon />
             <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
           </button>
         }
@@ -409,16 +396,15 @@ export default function AdminCustomersPage() {
                 <th style={{ padding: '14px 20px' }}>Account Status</th>
                 <th style={{ padding: '14px 20px' }}>Subscription &amp; Credit</th>
                 <th style={{ padding: '14px 20px' }}>Activity (Orders / Txns)</th>
-                <th style={{ padding: '14px 20px' }}>Registered</th>
                 <th style={{ padding: '14px 20px', textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <AdminTableSkeleton columns={7} rows={5} />
+                <AdminTableSkeleton columns={6} rows={5} />
               ) : filteredCustomers.length === 0 ? (
                 <tr>
-                  <td colSpan="7" style={{ padding: '64px 20px', textAlign: 'center', color: '#64748B' }}>
+                  <td colSpan="6" style={{ padding: '64px 20px', textAlign: 'center', color: '#64748B' }}>
                     <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#CBD5E1" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ margin: '0 auto 14px' }}>
                       <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
                       <circle cx="12" cy="7" r="4"/>
@@ -559,15 +545,6 @@ export default function AdminCustomersPage() {
                         <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
                           {c.transactions_count || 0} Transactions
                         </div>
-                      </td>
-
-                      {/* Registered */}
-                      <td style={{ padding: '16px 20px', color: '#64748B', fontSize: '12.5px' }}>
-                        {new Date(c.created_at).toLocaleDateString('en-IN', {
-                          day: 'numeric',
-                          month: 'short',
-                          year: 'numeric',
-                        })}
                       </td>
 
                       {/* Actions */}

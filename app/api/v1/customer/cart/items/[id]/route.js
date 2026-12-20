@@ -100,6 +100,13 @@ export async function PATCH(request, { params }) {
       );
     }
 
+    if (error.code === 'QUANTITY_EXCEEDS_LIMIT') {
+      return NextResponse.json(
+        { success: false, error: { code: error.code, message: error.message } },
+        { status: 400 }
+      );
+    }
+
     if (error.code === 'CART_ITEM_NOT_FOUND') {
       return NextResponse.json(
         {

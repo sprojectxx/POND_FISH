@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import FishCardSkeleton from './FishCardSkeleton';
+import { getFishOnOffer } from './usePublicFish';
 import FishCard from './FishCard';
 import FishFilter from './FishFilter';
 import { getFishTeluguName } from './fishTeluguNames';
@@ -8,13 +10,14 @@ import { Search, X } from './Icons';
 import ErrorState from './ErrorState';
 import styles from '../fish/catalogue.module.css';
 
-
-
+// Largest initial row across responsive breakpoints. Only used without offers above it.
+const EARLY_CATALOGUE_LIMIT = 4;
 
 export default function FishAvailability({ fish, loading, error, retry }) {
   const [activeCategory, setActiveCategory] = useState('');
   const [search, setSearch] = useState('');
   const [availability, setAvailability] = useState('');
+  const startCatalogueEarly = !getFishOnOffer(fish).length;
   const names = Array.from(new Set(fish.map((item) => item.categoryName || item.category_name).filter(Boolean))).sort((a, b) => a.localeCompare(b));
   const categoryOptions = [{ value: '', label: 'All categories' }, ...names.map((name) => ({ value: name, label: name }))];
   const term = search.trim().toLowerCase();
@@ -26,6 +29,9 @@ export default function FishAvailability({ fish, loading, error, retry }) {
     return !term || [item.name, item.description, category, getFishTeluguName(item)]
       .some((text) => String(text ?? '').toLowerCase().includes(term));
   });
+  const firstPhoto = startCatalogueEarly && !term && !activeCategory && !availability
+    ? filteredFish.slice(0, EARLY_CATALOGUE_LIMIT).findIndex((item) => Boolean(item.imageUrl || item.image_url))
+    : -1;
 
   return (
     <section id="fish-availability" style={{ padding: '64px 0', backgroundColor: '#f4fafc', borderBottom: '1px solid #e2e8f0' }}>
@@ -57,16 +63,20 @@ export default function FishAvailability({ fish, loading, error, retry }) {
           ]} />
         </div>
         {loading ? (
-          <p role="status">Loading fish…</p>
+          <div className={styles.grid} aria-label="Loading fish" aria-busy="true">
+            {Array.from({ length: 4 }, (_, index) => <FishCardSkeleton key={index} />)}
+          </div>
         ) : error ? (
           <ErrorState title="Could not load fish" onRetry={retry} />
         ) : filteredFish.length === 0 ? (
           <p>No fish match these filters.</p>
         ) : (
           <div className={styles.grid}>
-            {filteredFish.map((item) => (
+            {filteredFish.map((item, index) => (
               <FishCard
                 key={item.id}
+                eager={startCatalogueEarly && index < EARLY_CATALOGUE_LIMIT}
+                priority={index === firstPhoto}
                 fish={item}
                 headingLevel={3}
               />

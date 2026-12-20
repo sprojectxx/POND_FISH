@@ -18,6 +18,7 @@ import {
   Platform,
 } from 'react-native';
 import { api } from '../services/api';
+import { CART_FISH_MAX_KG } from '../utils/cart-limit';
 import { invalidateCachedSnapshot, getLastSessionSummary } from '../services/device-cache';
 import { Support } from '../theme/tokens';
 import OptimizedFishImage from '../components/OptimizedFishImage';
@@ -69,8 +70,8 @@ export default function CheckoutScreen({ routeParams = {}, onNavigate, onGoBack,
     } catch (err) {
       if (!isMountedRef.current || currentSeq !== requestSeqRef.current) return;
       if (err?.code === 'API_ABORTED') return;
-      if (err?.code === 'EMPTY_CART') {
-        setError('EMPTY_CART');
+      if (['EMPTY_CART', 'QUANTITY_EXCEEDS_LIMIT'].includes(err?.code)) {
+        setError(err.code);
       } else {
         setError(err.message || 'Unable to prepare checkout at this time.');
       }
@@ -208,6 +209,8 @@ export default function CheckoutScreen({ routeParams = {}, onNavigate, onGoBack,
           'Stock changed while you were checking out. The requested quantity is no longer available.',
           [{ text: 'Return to Cart', onPress: () => onNavigate && onNavigate('CART') }]
         );
+      } else if (err.code === 'QUANTITY_EXCEEDS_LIMIT') {
+        Alert.alert('Quantity Limit', err.message, [{ text: 'Return to Cart', onPress: () => onNavigate?.('CART') }]);
       } else if (err.code === 'PAYMENT_GATEWAY_NOT_CONFIGURED') {
         Alert.alert('Payment Unavailable', err.message);
       } else {
@@ -249,6 +252,18 @@ export default function CheckoutScreen({ routeParams = {}, onNavigate, onGoBack,
         <Text style={styles.emptySub}>Add fresh fish from the catalogue to proceed to checkout.</Text>
         <TouchableOpacity style={styles.primaryBtn} onPress={() => onNavigate && onNavigate('HOME')}>
           <Text style={styles.primaryBtnText}>Browse Today’s Catch</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  if (error === 'QUANTITY_EXCEEDS_LIMIT') {
+    return (
+      <View style={[styles.container, styles.center]}>
+        <Text style={styles.errorTitle}>Adjust your cart weight</Text>
+        <Text style={styles.errorSub} accessibilityRole="alert">You can order up to {CART_FISH_MAX_KG} kg of each fish. Reduce or remove any item above the limit.</Text>
+        <TouchableOpacity style={styles.primaryBtn} accessibilityRole="button" onPress={goBack}>
+          <Text style={styles.primaryBtnText}>Back to Cart</Text>
         </TouchableOpacity>
       </View>
     );

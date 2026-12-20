@@ -85,6 +85,11 @@ body {
   align-items: center;
 }
 
+@media (min-width: 769px) and (max-width: 1240px) {
+  .pf-worker-header { flex-wrap: wrap; gap: 12px; }
+  .pf-worker-desktop-nav { order: 3; width: 100%; flex-wrap: wrap; }
+}
+
 /* Desktop User Profile */
 .pf-worker-user-section {
   display: flex;
@@ -328,3 +333,8 @@ body {
     font-size: 20px !important;
   }
 }
+
+.pf-counter-action, .pf-order-alert { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; font-size: 13px; font-weight: 700; padding: 10px 14px; border-radius: 8px; }
+.pf-counter-action { color: white; background: #155394; text-decoration: none; }
+.pf-order-alert { color: #075755; background: #ddf8ee; margin-bottom: 12px; }
+.pf-order-alert button { margin-left: auto; background: transparent; border: 0; cursor: pointer; color: inherit; }

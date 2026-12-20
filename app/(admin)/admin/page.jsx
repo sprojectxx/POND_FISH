@@ -7,6 +7,7 @@
  * transactions, subscriptions, live truck GPS, freshness alerts, and worker activity.
  */
 
+import RefreshIcon from '@/components/ui/RefreshIcon';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { AdminPageHeader } from '@/components/ui';
 import { SalesPulse, StockWatch } from './DashboardAnalytics';
@@ -333,24 +334,10 @@ export default function AdminDashboardPage() {
               className="pf-admin-btn pf-admin-btn-secondary"
               style={{ padding: '0 12px', color: '#1E56A0' }}
             >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                style={{
+              <RefreshIcon style={{
                   transition: 'transform 0.3s ease',
                   transform: loading ? 'rotate(180deg)' : 'none',
-                }}
-              >
-                <polyline points="23 4 23 10 17 10" />
-                <polyline points="1 20 1 14 7 14" />
-                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-              </svg>
+                }} />
             </button>
           </>
         }

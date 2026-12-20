@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
+import { CART_FISH_MAX_KG, CART_FISH_LIMIT_MESSAGE } from '../../../lib/cart-limit';
 import { X } from './Icons';
 import styles from './HeaderCart.module.css';
 
@@ -65,10 +66,18 @@ export default function HeaderCart({ onOpen, onReview }) {
 
   function updateItem(fishId, delta) {
     try {
-      const next = readCart().flatMap(item => {
+      const current = readCart();
+      const matchingItem = current.find(item => item.fishId === fishId);
+      const proposedWeight = Number((Number(matchingItem?.weightKg) + delta).toFixed(2));
+      if (delta > 0 && proposedWeight > CART_FISH_MAX_KG) {
+        setItems(current);
+        setError(CART_FISH_LIMIT_MESSAGE);
+        return;
+      }
+      const next = current.flatMap(item => {
         if (item.fishId !== fishId) return [item];
         if (delta === null) return [];
-        const weightKg = Math.min(10, Math.max(0.5, Math.round((Number(item.weightKg) + delta) * 2) / 2));
+        const weightKg = Math.max(0.5, proposedWeight);
         return [{ ...item, weightKg }];
       });
       window.localStorage.setItem(CART_KEY, JSON.stringify(next));
@@ -80,6 +89,7 @@ export default function HeaderCart({ onOpen, onReview }) {
 
   const lineTotal = item => Math.round((Number(item.unitPrice) || 0) * Number(item.weightKg) * 100) / 100;
   const subtotal = items.reduce((total, item) => total + lineTotal(item), 0);
+  const exceedsLimit = items.some(item => Number(item.weightKg) > CART_FISH_MAX_KG);
 
   return (
     <>
@@ -106,6 +116,7 @@ export default function HeaderCart({ onOpen, onReview }) {
         </header>
 
         <div className={styles.body}>
+          {items.length > 0 && <p className={styles.muted}>{CART_FISH_LIMIT_MESSAGE}</p>}
           {error && <p className={styles.error} role="alert">{error}</p>}
           {items.length === 0 ? (
             <div className={styles.empty}>
@@ -125,7 +136,7 @@ export default function HeaderCart({ onOpen, onReview }) {
                       <button type="button" disabled={Number(item.weightKg) <= 0.5} onClick={() => updateItem(item.fishId, -0.5)}
                         aria-label={'Decrease weight for ' + item.name}>&minus;</button>
                       <span aria-live="polite">{item.weightKg} kg</span>
-                      <button type="button" disabled={Number(item.weightKg) >= 10} onClick={() => updateItem(item.fishId, 0.5)}
+                      <button type="button" disabled={Number(item.weightKg) > CART_FISH_MAX_KG - 0.5} onClick={() => updateItem(item.fishId, 0.5)}
                         aria-label={'Increase weight for ' + item.name}>+</button>
                     </div>
                     <button type="button" className={styles.remove} aria-label={'Remove ' + item.name}
@@ -141,7 +152,8 @@ export default function HeaderCart({ onOpen, onReview }) {
           <div className={styles.summary}>
             <div className={styles.row} aria-live="polite"><strong>Estimated subtotal</strong><strong>{money.format(subtotal)}</strong></div>
             <p className={styles.muted}>Pickup details, available credit, and the final amount are shown at order review.</p>
-            <button type="button" className={styles.primary} onClick={() => { closeCart(); onReview(); }}>Proceed to checkout</button>
+            {exceedsLimit && <p className={styles.error} role="alert">Reduce any item over {CART_FISH_MAX_KG} kg or remove it before checkout.</p>}
+            <button type="button" className={styles.primary} disabled={exceedsLimit} onClick={() => { closeCart(); onReview(); }}>Proceed to checkout</button>
           </div>
         )}
       </dialog>

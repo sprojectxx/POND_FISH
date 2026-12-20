@@ -56,6 +56,10 @@ export async function PATCH(request, { params }) {
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (['CLAIM_REQUIRED', 'INVALID_BOOKING_STATUS'].includes(error.code)) {
+      return NextResponse.json({ success: false, error: { code: error.code, message: error.message } },
+        { status: error.status || 409 });
+    }
     if (
       error.code === 'UNAUTHORIZED' ||
       error.code === 'FORBIDDEN' ||

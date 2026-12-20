@@ -231,13 +231,13 @@ console.log('\n[Test Group 4] Public API Truthfulness & Fake Data Elimination');
 // ---------------------------------------------------------------------------
 console.log('\n[Test Group 5] Booking Parameter & URL Standardization');
 {
-  // Verify FishCard and FishAvailability use fishId
+  // Cards now open the fish detail page. The legacy booking guide still resolves fishId.
   const fishCardFile = fs.readFileSync(path.join(__dirname, '../../app/(public)/components/FishCard.jsx'), 'utf8');
-  assert.ok(fishCardFile.includes('href={`/booking?fishId=${fish.id}`}'), 'FishCard must use fishId param');
+  assert.ok(fishCardFile.includes('href={`/fish/${fish.id}`}'), 'FishCard must open this fish by ID');
   assert.ok(!fishCardFile.includes('href={`/booking?fish_id='), 'FishCard must not use deprecated fish_id');
 
   const fishAvailFile = fs.readFileSync(path.join(__dirname, '../../app/(public)/components/FishAvailability.jsx'), 'utf8');
-  assert.ok(fishAvailFile.includes('href={`/booking?fishId=${fish.id}`}'), 'FishAvailability must use fishId param');
+  assert.ok(fishAvailFile.includes('<FishCard') && fishAvailFile.includes('fish={item}'), 'FishAvailability must pass each result to FishCard');
   assert.ok(!fishAvailFile.includes('|| 260'), 'Hardcoded fallback price || 260 must be removed');
 
   const bookingPageFile = fs.readFileSync(path.join(__dirname, '../../app/(public)/booking/page.jsx'), 'utf8');
@@ -290,6 +290,9 @@ console.log('\n[Test Group 7] Worker Login Token Concealment & Scoped API Respon
 
   const origFindByMobile = workerRepository.findWorkerByMobile;
   const origVerifyPw = workerRepository.verifyPassword;
+  const originalLoginTransaction = db.withTransaction;
+  // This isolated response contract test has no database. Simulate an unlocked login limit.
+  db.withTransaction = callback => callback({ query: async () => ({ rows: [] }) });
 
   try {
     workerRepository.findWorkerByMobile = async (mobile) => ({
@@ -387,6 +390,7 @@ console.log('\n[Test Group 7] Worker Login Token Concealment & Scoped API Respon
     console.log('  ✓ 7.1 Browser worker login strictly conceals token; all token-request flags and caller-supplied headers rejected');
   } finally {
     workerRepository.findWorkerByMobile = origFindByMobile;
+    db.withTransaction = originalLoginTransaction;
     workerRepository.verifyPassword = origVerifyPw;
   }
 }

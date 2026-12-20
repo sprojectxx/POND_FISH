@@ -161,12 +161,12 @@ export async function POST(request) {
       );
     }
 
-    if (error.code === 'EMPTY_CART') {
+    if (['EMPTY_CART', 'QUANTITY_EXCEEDS_LIMIT'].includes(error.code)) {
       return NextResponse.json(
         {
           success: false,
           error: {
-            code: 'EMPTY_CART',
+            code: error.code,
             message: error.message,
           },
         },

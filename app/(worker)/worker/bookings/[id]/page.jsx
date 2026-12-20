@@ -7,6 +7,7 @@
  * payment verification, handover confirmation, and atomic completion with QR invalidation.
  */
 
+import OrderAssignment from '@/components/ui/OrderAssignment';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -31,7 +32,8 @@ export default function WorkerBookingDetailsPage({ params }) {
     packed: false,
   });
 
-  const fetchDetails = useCallback(async () => {
+  const fetchDetails = useCallback(async (event) => {
+    if (event?.type === 'worker-orders' && !event.detail.includes(bookingId)) return;
     setLoading(true);
     setError(null);
 
@@ -42,7 +44,7 @@ export default function WorkerBookingDetailsPage({ params }) {
 
       const json = await res.json();
       if (!res.ok || !json.success) {
-        if (res.status === 401 || res.status === 403) {
+        if (res.status === 401) {
           localStorage.removeItem('pondfish_worker_token');
           localStorage.removeItem('pondfish_worker_info');
           router.replace('/worker/login');
@@ -65,6 +67,8 @@ export default function WorkerBookingDetailsPage({ params }) {
 
   useEffect(() => {
     fetchDetails();
+    window.addEventListener('worker-orders', fetchDetails);
+    return () => window.removeEventListener('worker-orders', fetchDetails);
   }, [fetchDetails]);
 
   // Handle transition: CONFIRMED -> PENDING_COLLECTION
@@ -87,7 +91,7 @@ export default function WorkerBookingDetailsPage({ params }) {
         return;
       }
 
-      setBooking(json.data);
+      await fetchDetails();
     } catch {
       alert('Network failure. Could not update status.');
     } finally {
@@ -172,7 +176,7 @@ export default function WorkerBookingDetailsPage({ params }) {
   const items = booking.items || [];
   const expiresAt = new Date(booking.expires_at);
   const isExpired = expiresAt < new Date() && booking.status !== 'COMPLETED' && booking.status !== 'CANCELLED';
-  const isTerminal = booking.status === 'COMPLETED' || booking.status === 'CANCELLED' || isExpired;
+  const isTerminal = booking.status === 'EXPIRED' || booking.status === 'COMPLETED' || booking.status === 'CANCELLED' || isExpired;
 
   return (
     <div style={{ maxWidth: '960px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -368,7 +372,8 @@ export default function WorkerBookingDetailsPage({ params }) {
         </div>
 
         {/* Section: Preparation Checklist (WP-07) */}
-        {!isTerminal && (
+        {!isTerminal && <OrderAssignment order={booking} onChange={fetchDetails} />}
+        {!isTerminal && booking.mine && (
           <div style={{ padding: '24px', background: '#F8FAFC', borderTop: '1px solid #E2E8F0' }}>
             <h3 style={{ fontSize: '14px', fontWeight: '800', color: '#0F2C59', margin: '0 0 12px 0' }}>
               Order Preparation & Physical Verification Checklist
@@ -422,14 +427,14 @@ export default function WorkerBookingDetailsPage({ params }) {
                   boxShadow: '0 2px 8px rgba(30, 86, 160, 0.2)',
                 }}
               >
-                {preparing ? 'Updating Status...' : 'Mark as In-Preparation (PENDING_COLLECTION) →'}
+                {preparing ? 'Updating Status...' : 'Start preparation'}
               </button>
             )}
           </div>
         )}
 
         {/* Section: Handover Confirmation & Completion (WP-09 / WP-10) */}
-        {!isTerminal && (
+        {!isTerminal && booking.mine && booking.status === 'PENDING_COLLECTION' && (
           <div style={{ padding: '24px', background: '#FFFFFF', borderTop: '1px solid #E2E8F0' }}>
             <h3 style={{ fontSize: '14px', fontWeight: '800', color: '#0F2C59', margin: '0 0 12px 0' }}>
               Final Order Handover & Fulfillment

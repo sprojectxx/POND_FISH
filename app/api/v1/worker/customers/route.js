@@ -44,6 +44,15 @@ export async function GET(request) {
     }
 
     const { searchParams } = new URL(request.url);
+    const id = searchParams.get('id');
+    if (id !== null) {
+      if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) {
+        return NextResponse.json({ error: { message: 'Invalid customer ID.' } }, { status: 400 });
+      }
+      const customer = await customerRepository.findCustomerById(id);
+      if (!customer) return NextResponse.json({ error: { message: 'Customer not found.' } }, { status: 404 });
+      return NextResponse.json({ success: true, data: { id: customer.id, name: customer.name, mobile_number: customer.mobile_number } });
+    }
     const search = searchParams.get('search') || searchParams.get('q') || searchParams.get('phone') || '';
     const trimmed = search.trim();
 

@@ -46,6 +46,10 @@ export async function POST(request, { params }) {
       { status: 200 }
     );
   } catch (error) {
+    if (['CLAIM_REQUIRED', 'INVALID_BOOKING_STATUS'].includes(error.code)) {
+      return NextResponse.json({ success: false, error: { code: error.code, message: error.message } },
+        { status: error.status || 409 });
+    }
     if (error.code === 'STORE_MISMATCH') {
       return NextResponse.json(
         {

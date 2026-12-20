@@ -17,14 +17,14 @@ export function bookingDate(value) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-export function canCancelBooking(booking, now = Date.now()) {
+function isActivePickup(booking, now = Date.now()) {
   const expiry = bookingDate(booking.expires_at);
   return UPCOMING_BOOKING_STATES.includes(booking.status)
     && (!booking.expires_at || (expiry !== null && expiry.getTime() > now));
 }
 
 export function isUpcomingPickup(booking, now = Date.now()) {
-  return !booking.is_demo && canCancelBooking(booking, now);
+  return !booking.is_demo && isActivePickup(booking, now);
 }
 
 export function sortBookings(bookings, now = Date.now()) {
@@ -41,7 +41,7 @@ export function sortBookings(bookings, now = Date.now()) {
   });
 }
 
-export function BookingCard({ booking, expanded, onToggle, onCancel, cancelling }) {
+export function BookingCard({ booking, expanded, onToggle }) {
   const reference = booking.booking_code || booking.bookingCode || String(booking.id).slice(0, 8);
   const deadline = isUpcomingPickup(booking) ? bookingDate(booking.expires_at) : null;
   const ordered = bookingDate(booking.created_at);
@@ -71,13 +71,13 @@ export function BookingCard({ booking, expanded, onToggle, onCancel, cancelling 
         </div>
       </header>
       <div id={detailsId} hidden={!expanded}>
-        {expanded && <BookingDetails bookingId={booking.id} onCancel={onCancel} cancelling={cancelling} />}
+        {expanded && <BookingDetails bookingId={booking.id} />}
       </div>
     </article>
   );
 }
 
-export default function BookingDetails({ bookingId, onCancel, cancelling }) {
+export default function BookingDetails({ bookingId }) {
   const [booking, setBooking] = useState(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -115,9 +115,6 @@ export default function BookingDetails({ bookingId, onCancel, cancelling }) {
         <div><dt>Wallet credit used</dt><dd>{formatAmount(booking.sub_credit_used)}</dd></div>
         <div><dt>Paid online</dt><dd>{formatAmount(booking.razorpay_paid)}</dd></div>
       </dl>
-      {canCancelBooking(booking) && (
-        <div><button type="button" className="pf-tab-btn" disabled={cancelling} onClick={() => onCancel(bookingId)}>{cancelling ? 'Cancelling...' : 'Cancel booking'}</button></div>
-      )}
     </div>
   );
 }

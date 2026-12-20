@@ -12,6 +12,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { getWorkerLoginUrl } from '@/lib/portal-routing';
 import './worker.css';
+import OrderAlerts from './OrderAlerts';
 
 export default function WorkerLayout({ children }) {
   const pathname = usePathname();
@@ -25,19 +26,6 @@ export default function WorkerLayout({ children }) {
   const [logoutError, setLogoutError] = useState(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
-  const isBrowser = typeof window !== 'undefined';
-  const browserPath = isBrowser ? window.location.pathname : '';
-  const isLoginPage = Boolean(
-    pathname === '/worker/login' ||
-    pathname?.startsWith('/worker/login') ||
-    pathname === '/login' ||
-    pathname?.startsWith('/login') ||
-    browserPath === '/worker/login' ||
-    browserPath.startsWith('/worker/login') ||
-    browserPath === '/login' ||
-    browserPath.startsWith('/login')
-  );
-
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -48,11 +36,6 @@ export default function WorkerLayout({ children }) {
   }, [pathname]);
 
   useEffect(() => {
-    if (isLoginPage) {
-      setLoading(false);
-      return;
-    }
-
     // Load cached profile display metadata only (never establishes authenticated session)
     const cached = typeof window !== 'undefined' ? localStorage.getItem('pondfish_worker_info') : null;
     if (cached) {
@@ -118,7 +101,7 @@ export default function WorkerLayout({ children }) {
       .finally(() => {
         setLoading(false);
       });
-  }, [isLoginPage, router]);
+  }, [router]);
 
   async function handleLogout() {
     setIsLoggingOut(true);
@@ -168,19 +151,12 @@ export default function WorkerLayout({ children }) {
     }
   }
 
-  if (isLoginPage) {
-    return (
-      <div style={{ minHeight: '100vh', background: '#F0F5FA', color: '#0F2C59', fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif" }}>
-        {children}
-      </div>
-    );
-  }
-
   const navLinks = [
     { href: '/worker', label: 'Dashboard', exact: true },
     { href: '/worker/bookings', label: 'Booking Queue', exact: true },
     { href: '/worker/bookings/scan', label: 'Scan QR', exact: false },
     { href: '/worker/bookings/search', label: 'Search', exact: false },
+    { href: '/worker/stock', label: 'Receive stock', exact: true },
     { href: '/worker/customers', label: 'Customers', exact: false },
   ];
 
@@ -493,6 +469,7 @@ export default function WorkerLayout({ children }) {
 
       {/* Main Workspace */}
       <main className="pf-worker-main">
+        {worker && <OrderAlerts key={worker.id + worker.storeId} worker={worker} />}
         {children}
       </main>
 

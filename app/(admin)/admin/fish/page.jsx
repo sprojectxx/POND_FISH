@@ -6,6 +6,7 @@
  * Cloudflare Edge Cache CDN Integration ($0 egress)
  */
 
+import RefreshIcon from '@/components/ui/RefreshIcon';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
 
@@ -404,6 +405,7 @@ export default function AdminFishPage() {
         title="Fish Varieties & Inventory"
         actions={
           <div className="pf-admin-fish-actions-row" style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <a href="/admin/stock" className="pf-admin-btn pf-admin-btn-primary">Receive stock</a>
             {/* View Toggle: Cards vs Table */}
             <div
               style={{
@@ -482,11 +484,7 @@ export default function AdminFishPage() {
               onClick={fetchData}
               className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="23 4 23 10 17 10" />
-                <polyline points="1 20 1 14 7 14" />
-                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-              </svg>
+              <RefreshIcon />
               <span>Refresh</span>
             </button>
 
@@ -966,11 +964,11 @@ export default function AdminFishPage() {
 
                           <div style={{ textAlign: 'right' }}>
                             <div style={{ fontSize: '13px', fontWeight: '800', color: Number(f.available_quantity) > 0 ? '#0F2C59' : '#DC2626' }}>
-                              Available: {Number(f.available_quantity || 0).toFixed(1)} kg
+                              Available: {Number(f.available_quantity || 0)} kg
                             </div>
                             <div style={{ fontSize: '10.5px', color: '#64748B' }}>
-                              Reserved: {Number(f.reserved_quantity || 0).toFixed(1)} kg<br />
-                              On hand: {Number(f.physical_quantity || 0).toFixed(1)} kg
+                              Reserved: {Number(f.reserved_quantity || 0)} kg<br />
+                              On hand: {Number(f.physical_quantity || 0)} kg
                             </div>
                           </div>
                         </div>
@@ -1208,11 +1206,11 @@ export default function AdminFishPage() {
                           {/* Inventory */}
                           <td style={{ padding: '14px 18px' }}>
                             <div style={{ fontWeight: '700', color: Number(f.available_quantity) > 0 ? '#0F2C59' : '#DC2626', fontSize: '13px' }}>
-                              Available: {Number(f.available_quantity || 0).toFixed(1)} kg
+                              Available: {Number(f.available_quantity || 0)} kg
                             </div>
                             <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px', whiteSpace: 'nowrap' }}>
-                              Reserved: {Number(f.reserved_quantity || 0).toFixed(1)} kg<br />
-                              On hand: {Number(f.physical_quantity || 0).toFixed(1)} kg
+                              Reserved: {Number(f.reserved_quantity || 0)} kg<br />
+                              On hand: {Number(f.physical_quantity || 0)} kg
                             </div>
                           </td>
 
