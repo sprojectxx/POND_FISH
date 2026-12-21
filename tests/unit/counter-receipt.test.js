@@ -136,6 +136,33 @@ test('scale bill keeps leading zeroes, DD/MM/YY, separate fish and numeric rows,
   assert.deepEqual(receiptErrors(draft, scaleFish), {});
 });
 
+test('scale serials recover zeroes even when both OCR passes agree on the wrong letter', () => {
+  for (const [raw, expected] of [['U4429', '04429'], ['O7865', '07865'], ['12U47', '12047'], ['OO1847', '001847']]) {
+    const text = scaleText.replace('04429', raw);
+    for (const alt of ['', text]) {
+      const draft = parseCounterReceipt(text, scaleFish, alt);
+      assert.equal(draft.billNumber, expected);
+      assert.ok(draft.warnings.some(message => message.includes('bill ID')));
+    }
+  }
+  for (const id of ['U4429', 'O12345', 'PF-U4429']) {
+    assert.equal(parseCounterReceipt('Invoice #'+id+'\nITEM NAME\nRohu 1 kg 200', scaleFish).billNumber, id);
+  }
+  assert.equal(parseCounterReceipt(scaleText.replace('04429', 'PF-0093'), scaleFish).billNumber, 'PF-0093');
+});
+
+test('scale repairs stay within numeric fields and preserve printed mismatches', () => {
+  const text = scaleText.replace('07/10/26 16:00', 'O7/1O/26 I6:O0')
+    .replaceAll('1.050', 'l.O50').replace('500.00', '5O0.0O').replaceAll('525.00', '525.OO');
+  const draft = parseCounterReceipt(text, scaleFish);
+  const clean = parseCounterReceipt(scaleText, scaleFish);
+  assert.deepEqual({ ...draft, warnings: [] }, clean);
+  assert.ok(draft.warnings.length);
+  const mismatch = parseCounterReceipt(text.replace('₹ 525.OO', '₹ 52O.00'), scaleFish);
+  assert.equal(mismatch.total, '520.00');
+  assert.ok(receiptErrors(mismatch, scaleFish).total);
+});
+
 test('sparse OCR recovers isolated fields without duplicating or repricing primary rows', () => {
   const block = scaleText.replace('16:00', '16-00').replace('04429', 'U4429')
     .replace('₹ 525.00', '').replace('BONE LESS', 'BUNE FSS');
