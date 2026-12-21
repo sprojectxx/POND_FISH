@@ -156,7 +156,7 @@ export default function WorkerLayout({ children }) {
     { href: '/worker/bookings', label: 'Booking Queue', exact: true },
     { href: '/worker/bookings/scan', label: 'Scan QR', exact: false },
     { href: '/worker/bookings/search', label: 'Search', exact: false },
-    { href: '/worker/stock', label: 'Receive stock', exact: true },
+    { href: '/worker/stock', label: 'Stock', exact: false },
     { href: '/worker/customers', label: 'Customers', exact: false },
   ];
 

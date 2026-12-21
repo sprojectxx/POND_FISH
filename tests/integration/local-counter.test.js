@@ -167,6 +167,29 @@ test('local counter operations', { skip: !local }, async t => {
     assert.equal((await query('SELECT id FROM audit_logs WHERE payload::text LIKE $1',['%'+receipt.walkInPhone+'%'])).rowCount,0);
   });
 
+  await t.test('worker removal requires store and reason, protects reservations and logs retries once', async () => {
+    const before = await stock();
+    const removal = { ...delivery, key: randomUUID(), kind: 'REMOVAL', reason: 'Damaged fish',
+      items: [{ fishId: fish.id, kg: '0.125' }] };
+    await assert.rejects(applyDelivery(other, removal), { status: 403 });
+    await assert.rejects(applyDelivery(a, { ...removal, storeId: 'other' }), { status: 403 });
+    await assert.rejects(applyDelivery(a, { ...removal, reason: ' ' }), { status: 400 });
+    for (const kg of ['-1', '0', '0.0001']) {
+      await assert.rejects(applyDelivery(a, { ...removal, items: [{ fishId: fish.id, kg }] }), { status: 400 });
+    }
+    await assert.rejects(applyDelivery(a, { ...removal,
+      items: [{ fishId: fish.id, kg: before[2] + 1 }] }), { status: 409 });
+    assert.deepEqual(await stock(), before);
+    const [first, retry] = await Promise.all([applyDelivery(a, removal), applyDelivery(a, removal)]);
+    assert.deepEqual(first, retry);
+    assert.deepEqual(await stock(), [before[0] - 0.125, before[1], before[2] - 0.125]);
+    const ledger = await query('SELECT quantity_change FROM inventory_ledger WHERE delivery_id=$1 AND actor_id=$2 AND created_at IS NOT NULL', [removal.key, a.id]);
+    assert.deepEqual(ledger.rows.map(row => Number(row.quantity_change)), [-0.125]);
+    const audit = await query("SELECT payload FROM audit_logs WHERE entity_id=$1 AND actor_id=$2 AND action='REMOVAL'", [removal.key, a.id]);
+    assert.equal(audit.rowCount, 1);
+    assert.equal(JSON.parse(audit.rows[0].payload).reason, removal.reason);
+  });
+
   await t.test('activity view filters before count and limit, full history intact', async () => {
     for (const actorType of ['SYSTEM','ADMIN','WORKER','CUSTOMER']) await recordAuditLog({ actorType, action: 'TEST', entityType: 'FIXTURE' });
     const view = await getAuditLogs({ activityView: true, entityType: 'FIXTURE', limit: 2 });

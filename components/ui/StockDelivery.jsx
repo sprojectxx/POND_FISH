@@ -44,9 +44,9 @@ export default function StockDelivery({ role, removal = false }) {
     setBusy(true);
     setError('');
     try {
-      const items = entries.map(([fishId, kg]) => ({ fishId, kg: removal ? '-' + kg : kg }));
+      const items = entries.map(([fishId, kg]) => ({ fishId, kg }));
       const request = pending || { key: crypto.randomUUID(), storeId: stock.storeId, items,
-        kind: adjustment ? 'ADJUSTMENT' : 'RECEIVING', reason };
+        kind: removal ? 'REMOVAL' : correction ? 'ADJUSTMENT' : 'RECEIVING', reason };
       setPending(request);
       const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request) });
@@ -74,7 +74,8 @@ export default function StockDelivery({ role, removal = false }) {
       {!stock && !error && <p>Loading inventory…</p>}
       {stock && <div className={styles.form}>
         <strong>Store · {stock.storeId}</strong>
-        {role === 'admin' && !busy && !pending && <a href={removal ? '/admin/stock' : '/admin/stock?mode=remove'}>
+        {!busy && !pending && <a href={removal ? `/${role}/stock` :
+          role === 'worker' ? '/worker/stock/remove' : '/admin/stock?mode=remove'}>
           {removal ? 'Receive stock' : 'Remove stock'}
         </a>}
         {role === 'admin' && !removal && <button className={styles.secondary} disabled={!!pending || busy}
