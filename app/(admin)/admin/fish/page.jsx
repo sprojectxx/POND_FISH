@@ -406,6 +406,7 @@ export default function AdminFishPage() {
         actions={
           <div className="pf-admin-fish-actions-row" style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
             <a href="/admin/stock" className="pf-admin-btn pf-admin-btn-primary">Receive stock</a>
+            <a href="/admin/stock?mode=remove" className="pf-admin-btn pf-admin-btn-secondary">Remove stock</a>
             {/* View Toggle: Cards vs Table */}
             <div
               style={{
