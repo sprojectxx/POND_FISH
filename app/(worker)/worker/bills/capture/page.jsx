@@ -256,7 +256,9 @@ function CounterSale() {
             </a>}
             {scanned && <strong className={styles.full}>Check the photo against every line, including any missing items.</strong>}
             {scanned && (errors.total || errors.totalKg) && <span className={styles.check} role="status">
-              Check for missing lines. The printed totals and fish lines disagree.
+              {!draft.total || !draft.totalKg
+                ? 'Enter the missing printed total or weight.'
+                : 'Check for missing lines. The printed totals and fish lines disagree.'}
             </span>}
             {warnings.map(message => <span role="status" key={message} className={styles.check}>{message}</span>)}
           </>}

@@ -110,3 +110,61 @@ test('counter OCR summarizes noise and preserves printed discrepancies for revie
   assert.ok(errors['0unitPrice'] && errors['0subtotal'] && errors.total);
   assert.deepEqual(parseCounterReceipt('', fish).items, []);
 });
+
+const scaleFish = [...fish, { id: 'apollo', name: 'APPOLLO BONE LESS', unit_price: '500.00' }];
+const scaleText = [
+  '07/10/26 16:00    Operator 99',
+  'MC#0001     BILL#04429',
+  'ITEM NAME WT/QTY PRICE AMT',
+  '-------------------',
+  'APPOLLO BONE LESS',
+  '   1.050  500.00  525.00',
+  '-------------------',
+  '₹ 525.00',
+  'T WT:   1.050kg',
+  'NO OF ITEMS: 1',
+].join('\n');
+
+test('scale bill keeps leading zeroes, DD/MM/YY, separate fish and numeric rows, amount and T WT', () => {
+  const draft = parseCounterReceipt(scaleText, scaleFish);
+  assert.deepEqual(draft, {
+    billNumber: '04429', date: '2026-10-07', time: '16:00', totalKg: '1.050', total: '525.00',
+    items: [{ fishId: 'apollo', printedName: 'APPOLLO BONE LESS', uncertain: false,
+      quantityKg: '1.050', unitPrice: '500.00', subtotal: '525.00' }],
+    warnings: [],
+  });
+  assert.deepEqual(receiptErrors(draft, scaleFish), {});
+});
+
+test('sparse OCR recovers isolated fields without duplicating or repricing primary rows', () => {
+  const block = scaleText.replace('16:00', '16-00').replace('04429', 'U4429')
+    .replace('₹ 525.00', '').replace('BONE LESS', 'BUNE FSS');
+  const sparse = 'BILL #04429\n1.050\n500.00\n525.00\n2 525.00\nT WT:\n1 .050kg';
+  const draft = parseCounterReceipt(block, scaleFish, sparse);
+  assert.equal(draft.billNumber, '04429');
+  assert.equal(draft.time, '16:00');
+  assert.equal(draft.total, '525.00');
+  assert.equal(draft.items.length, 1);
+  assert.equal(draft.items[0].fishId, 'apollo');
+  assert.equal(draft.items[0].uncertain, true);
+  assert.equal(parseCounterReceipt(block, scaleFish, '2 525.00\niT:\n1.050kg\nNO OF ITEMS: 1').total, '525.00');
+  assert.ok(draft.warnings.some(w => /bill ID/.test(w)));
+  assert.deepEqual(receiptErrors(draft, scaleFish), {});
+  assert.equal(parseCounterReceipt(block, scaleFish, '500.00\n525.00\nT WT: 1.050kg').total, '');
+  assert.equal(parseCounterReceipt(scaleText, scaleFish, 'BILL #44429\n₹ 500.00').billNumber, '04429');
+});
+
+test('multi-item scale tickets preserve discrepancies and missing fields for review', () => {
+  const ticket = scaleText.replace('₹ 525.00', 'Rohu\n0.500 200.00 100.00\n₹ 625.00')
+    .replace('1.050kg', '1.550kg').replace('ITEMS: 1', 'ITEMS: 2');
+  const draft = parseCounterReceipt(ticket, scaleFish);
+  assert.deepEqual(draft.items.map(i => i.fishId), ['apollo', 'fish1']);
+  assert.deepEqual(receiptErrors(draft, scaleFish), {});
+  const mismatch = parseCounterReceipt(ticket.replace('₹ 625.00', '3 600.00'), scaleFish);
+  assert.equal(mismatch.total, '600.00');
+  assert.ok(receiptErrors(mismatch, scaleFish).total);
+  const partial = parseCounterReceipt(ticket.replace('Rohu\n0.500 200.00 100.00\n', '').replace('₹ 625.00', ''), scaleFish);
+  assert.equal(partial.total, '');
+  assert.ok(partial.warnings.some(w => /item count/.test(w)));
+  assert.ok(receiptErrors(partial, scaleFish).totalKg);
+});
