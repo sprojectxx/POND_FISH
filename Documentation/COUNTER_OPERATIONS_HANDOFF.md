@@ -66,6 +66,33 @@ The broader failures appeared in tests/unit/customer-app-phase3-startup.test.js 
 - New counter sale exercised phone lookup and a linked manual sale. At 390 px viewport width the production build read a tilted synthetic image with bill PF-98765, 20/12/2026 at 10:35, Rohu 1.125 kg at INR 200/kg, INR 225 and matching total kg. A fresh ID was used for confirmation. During payment review the same-store alert appeared while another store also received an order. Dismissal survived the next poll and the draft stayed intact. Confirmation opened the receipt.
 - Actual phone hardware, real customer photos, live aliases, hosted OCR runtime and limits, production schema and data, real subscription balances, payment providers and customer-app UI remain unverified. Search Console removals, deployment and live changes were left to the owner.
 
+## Local receipt scan follow-up on 616adf0
+
+The worker camera flow now finds continuous bright regions, fits four edges, corrects perspective and adjusts contrast locally before sending just the cropped JPEG to the app's existing English Tesseract worker. If the outline is unclear or two slips compete, the worker can place the corners, retake the photo or enter the sale manually. Adjust crop also works after a read. The worker can drag the handles or use arrow keys. The parser summarizes unreadable rows. Scanned amounts stay editable, while manual entry calculates live catalogue totals.
+
+### Synthetic comparison
+
+Each row used the same 1500 by 1750 JPEG for both versions on the same Windows machine. Each duration adds Chrome image preparation to local Tesseract worker startup and recognition. One run per sample, excluding HTTP and rendering. The easy case ran first. Times are indicative and include a higher preprocessing cost on the easy case.
+
+| Synthetic slip | Correct fields before | Correct fields after | Before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Easy tilted slip | 13/13 | 13/13 | 1.25 s | 1.84 s |
+| Skewed on patterned granite | 1/13 | 13/13 | 10.30 s | 1.35 s |
+| Pattern and glare | 0/13 | 13/13 | 8.32 s | 1.46 s |
+| Faded print and glare | 0/13 | 13/13 | 8.22 s | 1.39 s |
+
+The 13 checks cover bill PF-98765, 20 December 2026, 10:35, two fish names, two weights, two rates, two line totals, 1.875 kg overall and INR 375 overall. The only correct field on the original granite run was time. All four cases use one English receipt layout. Tesseract stayed in place because it recovered the legible fields with the bundled language data and existing Node worker. No second engine was benchmarked.
+
+The isolated production build passed. In Chrome at 390 and 1440 px, sign-in and New counter sale led to the actual photo input and local OCR route. Both runs checked the four populated drafts, corner dragging, keyboard adjustment, re-reading, cancelling a crop, a blank slip, a featureless frame, an obscured line, a simulated partial low-confidence response and manual live totals. Changing the printed total to INR 370 blocked payment review. Restoring INR 375 opened a preview. There were zero commit requests. The disposable database contained zero bills, transactions and inventory ledger entries before removal.
+
+All 26 tests passed with the following command.
+
+~~~powershell
+node --test --test-reporter=tap tests/unit/counter-receipt.test.js tests/unit/ocr-mutation-boundary.test.js
+~~~
+
+When a whole row was obscured, OCR still reported 95% confidence. The visible line added up to INR 150 against INR 375 printed. The UI asks the worker to check for missing lines and blocks review. Missing text cannot be reconstructed from the photo. The original camera photo was unavailable. Physical camera capture, other receipt formats, hosted performance and device memory use remain unverified.
+
 ## Later verification and release notes
 
 - Online website and Android carts now cap each fish at 10 kg, not the whole order. The persistent cart blocks racing adds atomically. A saved oversized line remains visible so the customer can correct it, and new checkout cannot proceed until corrected. Previously issued payment intents can still reconcile. Website history distinguishes request failure from an empty history, retries that request only, and returns to sign-in for expired sessions.

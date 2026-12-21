@@ -68,3 +68,45 @@ test('a tilted light receipt on dark background is isolated at the paper angle',
   assert.ok(box.width < 115 && box.width > 90);
   assert.ok(Math.abs(box.angle - Math.atan(1/6)) < 0.01);
 });
+
+test('bright counter speckles and a reflection touching the slip do not set the crop edges', async () => {
+  const { paperBounds, validCorners } = await import('../../app/(worker)/worker/bills/capture/photo.js');
+  const data = new Uint8Array(240 * 240 * 4);
+  for (let y = 0; y < 240; y++) {
+    for (let x = 0; x < 240; x++) {
+      const paper = y >= 20 && y < 220 && x >= 55 + y / 8 && x < 165 + y / 16;
+      const glare = y > 80 && y < 106 && x > 150 && x < 215;
+      const speckle = x % 11 < 3 && y % 9 < 3;
+      const i = 4 * (y*240+x);
+      data.fill(paper || glare || speckle ? 230 : 95, i, i + 3);
+    }
+  }
+  const { corners } = paperBounds(data, 240, 240);
+  const expected = [[58,20],[166,20],[179,220],[83,220]];
+  corners.forEach(({x,y}, i) => {
+    assert.ok(Math.abs(x*240 - expected[i][0]) < 3);
+    assert.ok(Math.abs(y*240 - expected[i][1]) < 3);
+  });
+  assert.equal(validCorners(corners), true);
+  assert.equal(validCorners([corners[0], corners[2], corners[1], corners[3]]), false);
+  assert.equal(paperBounds(data.fill(230), 240, 240), null);
+  assert.equal(paperBounds(data.fill(0), 240, 240), null);
+  for (let y = 20; y < 220; y++) {
+    for (const x of [20, 140]) data.fill(240, (y*240+x)*4, (y*240+x+80)*4);
+  }
+  assert.equal(paperBounds(data, 240, 240), null, 'two similar slips require a manual crop');
+});
+
+test('counter OCR summarizes noise and preserves printed discrepancies for review', () => {
+  const noise = '### 1 2 3 xyz\nRef 12345\n'.repeat(20);
+  const draft = parseCounterReceipt(noise + text.replace('200 225', '240 268'), fish);
+  assert.equal(draft.items.length, 1);
+  assert.equal(draft.warnings.length, 1);
+  assert.doesNotMatch(draft.warnings[0], /###|12345/);
+  assert.equal(draft.items[0].unitPrice, '240');
+  assert.equal(draft.items[0].subtotal, '268');
+  assert.equal(draft.total, '225');
+  const errors = receiptErrors(draft, fish);
+  assert.ok(errors['0unitPrice'] && errors['0subtotal'] && errors.total);
+  assert.deepEqual(parseCounterReceipt('', fish).items, []);
+});

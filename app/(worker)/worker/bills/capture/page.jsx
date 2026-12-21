@@ -4,6 +4,7 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { calculateManualReceipt, receiptErrors } from '@/lib/receipt';
+import ReceiptCrop from './ReceiptCrop';
 import { preparePhoto } from './photo';
 import styles from '@/components/ui/StaffForm.module.css';
 
@@ -48,6 +49,9 @@ function CounterSale() {
   const [draft, setDraft] = useState(blank);
   const [scanned, setScanned] = useState(false);
   const [attempted, setAttempted] = useState(false);
+  const [source, setSource] = useState(null);
+  const [corners, setCorners] = useState(null);
+  const [cropping, setCropping] = useState(false);
   const [photo, setPhoto] = useState('');
   const [warnings, setWarnings] = useState([]);
   const [busy, setBusy] = useState('');
@@ -99,7 +103,18 @@ function CounterSale() {
     finally { setBusy(''); }
   }
 
-  async function capture(image) {
+  function enterManually() {
+    scan.current?.abort();
+    setBusy('');
+    setScanned(false);
+    setCropping(false);
+    setWarnings([]);
+    setError('');
+    setDraft(blank());
+    setAttempted(false);
+  }
+
+  async function capture(image, selected) {
     if (!image) return;
     const controller = new AbortController();
     scan.current = controller;
@@ -107,22 +122,35 @@ function CounterSale() {
     setError('');
     setWarnings([]);
     setAttempted(false);
-    setScanned(true);
+    setSource(image);
+    setCorners(selected || null);
+    setCropping(false);
+    setScanned(false);
     setDraft(blank());
     setPhoto('');
     try {
-      const jpeg = await preparePhoto(image);
+      const { jpeg, corners } = await preparePhoto(image, selected);
       if (controller.signal.aborted) return;
+      if (!jpeg) {
+        setCropping(true);
+        return;
+      }
+      setCorners(corners);
       setPhoto(URL.createObjectURL(jpeg));
       const body = new FormData();
       body.append('photo', jpeg, 'receipt.jpg');
       const { warnings, confidence, ...receipt } = await request('bills/read', body, controller.signal);
       if (controller.signal.aborted) return;
+      if (!receipt.items.length && !receipt.billNumber && !receipt.date && !receipt.total && !receipt.totalKg) {
+        setWarnings(['No bill details found. Adjust the crop, retake the photo or enter the sale below.']);
+        return;
+      }
+      setScanned(true);
       if (!receipt.items.length) receipt.items = [line()];
       setDraft(receipt);
       setWarnings([...(confidence < 0.85 ? ['Low confidence. Check every field against the photo.'] : []), ...warnings]);
     } catch {
-      if (!controller.signal.aborted) setError('Could not read the receipt. Enter it below or retake the photo.');
+      if (!controller.signal.aborted) setWarnings(['Could not read the receipt. Enter it below or retake the photo.']);
     } finally {
       if (!controller.signal.aborted) setBusy('');
     }
@@ -214,16 +242,26 @@ function CounterSale() {
         <div className={styles.form}>
           <div className={styles.full}>
             <h2>Photograph the whole receipt</h2>
-            Place it upright on a dark surface with all four edges visible. You can also enter the fields below by hand.
+            Keep all four corners in view. Use a plain background and avoid glare.
           </div>
           <input ref={file} type="file" accept="image/*" capture="environment" hidden
             onChange={e => { capture(e.target.files[0]); e.target.value = ''; }} />
-          <button onClick={() => file.current.click()}>{photo ? 'Retake photo' : 'Take photo'}</button>
-          {photo && <a href={photo} target="_blank" rel="noreferrer"><img src={photo} alt="Straightened receipt. Open to enlarge." /></a>}
-          {photo && <strong className={styles.full}>Check the photo against every line, including any missing items.</strong>}
-          {warnings.map((message, i) => <span key={i} className={styles.check}>{message}</span>)}
+          <button onClick={() => file.current.click()}>{source ? 'Retake photo' : 'Take photo'}</button>
+          {source && !cropping && !busy && <button className={styles.secondary} onClick={() => setCropping(true)}>Adjust crop</button>}
+          {cropping && photo && <button className={styles.secondary} onClick={() => setCropping(false)}>Cancel crop</button>}
+          {(cropping || scanned) && <button className={styles.secondary} onClick={enterManually}>Start over manually</button>}
+          {cropping ? <ReceiptCrop image={source} corners={corners} onRead={points => capture(source, points)} /> : <>
+            {photo && <a className={styles.full} href={photo} target="_blank" rel="noreferrer">
+              <img src={photo} alt="Straightened receipt. Open to enlarge." />
+            </a>}
+            {scanned && <strong className={styles.full}>Check the photo against every line, including any missing items.</strong>}
+            {scanned && (errors.total || errors.totalKg) && <span className={styles.check} role="status">
+              Check for missing lines. The printed totals and fish lines disagree.
+            </span>}
+            {warnings.map(message => <span role="status" key={message} className={styles.check}>{message}</span>)}
+          </>}
         </div>
-        <div className={styles.form}>
+        <div className={styles.form} style={cropping ? { display: 'none' } : undefined}>
           <h2 className={styles.full}>{scanned ? 'Check the printed bill' : 'Enter counter sale'}</h2>
           {field('billNumber', 'Bill ID')}
           {field('date', 'Bill date', 'date')}
@@ -287,7 +325,7 @@ function CounterSale() {
         </div>
       </fieldset>
       {busy && <div role="status">{busy} {busy === 'Reading receipt…' &&
-        <button onClick={() => { scan.current.abort(); setScanned(false); setBusy(''); }}>Enter manually</button>}</div>}
+        <button onClick={enterManually}>Enter manually</button>}</div>}
       {quote && <div className={styles.form}>
         <h2 className={styles.full}>Bill {draft.billNumber} · {walkIn ? name || 'Walk-in' : customer.name}</h2>
         <span className={styles.full}>{receipt.totalKg} kg · ₹{quote.total} bill · ₹{quote.credit} wallet · ₹{quote.fees.toFixed(2)} gateway fee and GST</span>
