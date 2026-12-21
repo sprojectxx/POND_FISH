@@ -168,3 +168,77 @@ test('multi-item scale tickets preserve discrepancies and missing fields for rev
   assert.ok(partial.warnings.some(w => /item count/.test(w)));
   assert.ok(receiptErrors(partial, scaleFish).totalKg);
 });
+
+test('a shadow across the lower half keeps the weight and footer inside the crop', async () => {
+  const { paperBounds } = await import('../../app/(worker)/worker/bills/capture/photo.js');
+  const size = 240;
+  const data = new Uint8Array(size * size * 4).fill(30);
+  for (let y = 30; y < 212; y++) {
+    const shade = y < 130 ? 210 : 90;
+    data.fill(shade, (y * size + 50) * 4, (y * size + 190) * 4);
+  }
+  const { corners } = paperBounds(data, size, size);
+  assert.ok(Math.abs(corners[2].y * size - 212) < 4);
+  assert.ok(Math.abs(corners[3].y * size - 212) < 4);
+});
+
+const sizes = ['LARGE', 'MEDIUM', 'SMALL'].map(size => ({
+  id: size, name: 'PRAWNS ' + size, unit_price: 500,
+}));
+const prawnSlip = [
+  '12/03/26 12:14 Operator 15',
+  'MC#0001 BILL&U5512',
+  'ITEM NAME WT/QTY PRICE AMT',
+  'PRAWNS -SMAL mark',
+  '2.250 500.00 1,125.00',
+  '₹ 1,125.00',
+  'T WT: 2.250kg',
+  'NO OF ITEMS: 1',
+].join('\n');
+
+test('grouped amounts and a partly legible size match only a unique variant', () => {
+  const draft = parseCounterReceipt(prawnSlip, sizes);
+  assert.equal(draft.items[0].fishId, 'SMALL');
+  assert.equal(draft.items[0].uncertain, true);
+  assert.equal(draft.items[0].subtotal, '1125.00');
+  assert.equal(draft.total, '1125.00');
+  assert.deepEqual(receiptErrors(draft, sizes), {});
+  const ambiguous = parseCounterReceipt(prawnSlip.replace('-SMAL mark', 'S'), sizes);
+  assert.equal(ambiguous.items[0].fishId, '');
+  assert.ok(receiptErrors(ambiguous, sizes)['0fishId']);
+});
+
+test('a merged currency symbol needs a gap, a matching digit read and matching line totals', async t => {
+  const path = require.resolve('../../lib/engines/bill-ocr');
+  const previous = require.cache[path];
+  delete require.cache[path];
+  t.after(() => { require.cache[path] = previous; });
+  let gap = 30;
+  let digits = '1,125.00';
+  const lines = () => ['BILL&U5512', '21,125.00'].map(text => ({
+    text,
+    words: [{ symbols: Array.from(text, (char, i) => {
+      const x0 = 10 + i * 20 + (i ? gap : 0);
+      return { text: char, bbox: { x0, x1: x0 + 19, y0: 10, y1: 50 } };
+    }) }],
+  }));
+  t.mock.method(require('tesseract.js'), 'createWorker', async () => ({
+    setParameters() {},
+    recognize(image, options) {
+      if (!options) return { data: { lines: lines(), text: prawnSlip.replace('₹ 1,125.00', '21,125.00'), confidence: 60 } };
+      return { data: { text: options.rectangle.left > 100 ? '05512' : digits } };
+    },
+    terminate() {},
+  }));
+  const { readCounterReceipt } = require(path);
+  const read = () => readCounterReceipt(Buffer.alloc(0), sizes);
+  const draft = await read();
+  assert.equal(draft.billNumber, '05512');
+  assert.equal(draft.total, '1125.00');
+  assert.ok(draft.warnings.some(w => w.includes('currency')));
+  digits = '1,120.00';
+  assert.equal((await read()).total, '21125.00');
+  gap = 1;
+  digits = '1,125.00';
+  assert.equal((await read()).total, '21125.00');
+});

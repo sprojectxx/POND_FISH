@@ -1,7 +1,7 @@
 // Fit a straight edge to the outer pixels of one connected region. Use
 // agreement along the edge so a reflection touching the paper can't pull
 // the whole crop out to the farthest bright pixel.
-function fitEdge(points) {
+function fitEdge(points, minimum = 12) {
   const step = Math.max(1, Math.floor(points.length / 16));
   let best = [];
   for (let i = 0; i < points.length; i += step) {
@@ -13,7 +13,7 @@ function fitEdge(points) {
       if (near.length > best.length) best = near;
     }
   }
-  if (best.length < Math.max(12, points.length * 0.35)) return null;
+  if (best.length < Math.max(minimum, points.length * 0.35)) return null;
 
   let sx = 0, sy = 0, sxx = 0, sxy = 0;
   for (const [x, y] of best) {
@@ -126,7 +126,47 @@ export function paperBounds(pixels, width, height) {
   // slips with similar scores need a worker to choose which one to read.
   const ambiguous = candidates.some(candidate => candidate.score >= best.score * .8 &&
     candidate.corners.some((p, i) => distance(p, best.corners[i]) > .15));
-  return ambiguous ? null : best;
+  if (ambiguous) return null;
+  return extendShadowedPaper(best, gray, width, height);
+}
+
+// A shadow can cross a brightness threshold in the middle of a slip.
+// Look for a stronger paper-to-counter transition along its lower edge.
+// Require agreement across the slip so a single text row cannot extend it.
+function extendShadowedPaper(box, gray, width, height) {
+  const [tl, tr, br, bl] = box.corners;
+  const points = [];
+  const span = Math.max(2, Math.round(height / 120));
+  for (let step = 1; step < 10; step++) {
+    const u = step / 10;
+    const x = Math.round((bl.x + u * (br.x - bl.x)) * width);
+    const bottom = Math.round((bl.y + u * (br.y - bl.y)) * height);
+    const end = Math.min(height - span, bottom + Math.round(box.height));
+    if (bottom < span || gray[(bottom + span) * width + x] < 65) continue;
+    let bestDrop = 30;
+    let edge = null;
+    for (let y = bottom + span; y < end; y++) {
+      const drop = gray[(y-span)*width+x] - gray[(y+span)*width+x];
+      if (drop > bestDrop) {
+        bestDrop = drop;
+        edge = y;
+      }
+    }
+    if (edge !== null) points.push([x, edge]);
+  }
+  if (points.length < 7) return box;
+  const edge = fitEdge(points, 7);
+  if (!edge) return box;
+  const extend = (top, bottom) => {
+    const slope = (bottom.x - top.x) / (bottom.y - top.y);
+    const y = (edge.slope * width * (bottom.x - bottom.y * slope) + edge.intercept) /
+      (height - edge.slope * width * slope);
+    return { x: bottom.x + slope * (y - bottom.y), y };
+  };
+  const corners = [tl, tr, extend(tr, br), extend(tl, bl)];
+  if (corners[2].y <= br.y + .02 || corners[3].y <= bl.y + .02 ||
+      corners.some(p => p.y >= 1 || p.x <= 0 || p.x >= 1) || !validCorners(corners)) return box;
+  return { ...box, corners };
 }
 
 function detect(bitmap) {
@@ -186,8 +226,15 @@ function straighten(bitmap, corners) {
       image.data[j+3] = 255;
     }
   }
-  normalizeLighting(image);
+  const shadow = normalizeLighting(image);
   output.putImageData(image, 12, 12);
+  if (shadow) {
+    // Suppress dark strips from the counter at the sides of the paper.
+    const border = Math.round(Math.min(width, height) * .016);
+    output.strokeStyle = 'white';
+    output.lineWidth = 24 + 2 * border;
+    output.strokeRect(0, 0, out.width, out.height);
+  }
   return out;
 }
 
@@ -203,6 +250,19 @@ function normalizeLighting({ data, width, height }) {
       sums[(y+1)*stride+x+1] = sums[y*stride+x+1] + row;
     }
   }
+  // Measure broad shadows away from the cut edges. A fixed threshold can
+  // erase the thin thermal print where the paper itself is dark.
+  const inset = Math.floor(width / 10);
+  let darkRows = 0;
+  for (let y = 0; y < height; y++) {
+    const start = y * stride + inset;
+    const end = (y + 1) * stride - 1 - inset;
+    const sum = sums[end + stride] - sums[start + stride] - sums[end] + sums[start];
+    if (sum < 115 * (width - 2 * inset)) darkRows++;
+  }
+  const shadow = darkRows > height * .12;
+  const offset = shadow ? 2 : 7;
+  const gain = shadow ? 12 : 3;
   const radius = Math.max(12, Math.round(width / 38));
   for (let y = 0; y < height; y++) {
     const top = Math.max(0, y-radius), bottom = Math.min(height, y+radius+1);
@@ -212,9 +272,10 @@ function normalizeLighting({ data, width, height }) {
         - sums[top*stride+right] + sums[top*stride+left];
       const paper = sum / ((bottom-top) * (right-left));
       const i = (y*width+x)*4;
-      data[i] = data[i+1] = data[i+2] = 255 - (paper - data[i] - 7) * 3;
+      data[i] = data[i+1] = data[i+2] = 255 - (paper - data[i] - offset) * gain;
     }
   }
+  return shadow;
 }
 
 export async function preparePhoto(file, selected) {
