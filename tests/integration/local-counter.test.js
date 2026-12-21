@@ -190,6 +190,35 @@ test('local counter operations', { skip: !local }, async t => {
     assert.equal(JSON.parse(audit.rows[0].payload).reason, removal.reason);
   });
 
+  await t.test('inventory migration preserves balances and allows an exact 1.050 kg counter sale', async () => {
+    const migrate = sql('../../Documentation/database/migrations/20261221154204_exact_inventory_kilograms.sql')
+      .replaceAll('public.inventory', schema + '.inventory');
+    await query(`ALTER TABLE inventory ALTER physical_quantity TYPE double precision,
+      ALTER available_quantity TYPE double precision, ALTER reserved_quantity TYPE double precision;
+      ALTER TABLE inventory ADD CHECK (physical_quantity >= 0 AND reserved_quantity <= physical_quantity);
+      ALTER TABLE inventory_ledger ALTER quantity_change TYPE double precision, ALTER resulting_qty TYPE double precision;
+      ALTER TABLE transaction_items ALTER quantity_kg TYPE double precision`);
+    const before = await stock();
+    const args = { workerId: a.id, workerStoreId: a.storeId, customerId: null, paymentMethod: 'CASH',
+      quote: { total: 525, credit: 0, fees: 0, due: 525 }, confirmed: true,
+      receipt: { walkIn: true, name: '', storeId: 'pond', date: '2026-12-20', time: '10:00', billNumber: 'PF-GRAM',
+        totalKg: '1.050', total: 525, items: [{ fishId: fish.id, quantityKg: '1.050', unitPrice: 500, subtotal: 525 }] } };
+    await query('UPDATE fish SET unit_price=500 WHERE id=$1', [fish.id]);
+    await assert.rejects(sell(args), /Inventory cannot store that weight exactly/);
+    assert.deepEqual(await stock(), before);
+    await assert.rejects(db.withTransaction(async client => {
+      await client.query('UPDATE inventory SET physical_quantity = physical_quantity + 0.0001');
+      await client.query(migrate);
+    }), /sub-gram/);
+    await query(migrate);
+    assert.deepEqual(await stock(), before);
+    await sell(args);
+    const after = before.map((kg, i) => i === 1 ? kg : (kg * 1000 - 1050) / 1000);
+    assert.deepEqual(await stock(), after);
+    await assert.rejects(sell(args), { status: 409 });
+    assert.deepEqual(await stock(), after);
+  });
+
   await t.test('activity view filters before count and limit, full history intact', async () => {
     for (const actorType of ['SYSTEM','ADMIN','WORKER','CUSTOMER']) await recordAuditLog({ actorType, action: 'TEST', entityType: 'FIXTURE' });
     const view = await getAuditLogs({ activityView: true, entityType: 'FIXTURE', limit: 2 });
