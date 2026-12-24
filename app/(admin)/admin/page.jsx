@@ -8,6 +8,8 @@
  */
 
 import RefreshIcon from '@/components/ui/RefreshIcon';
+import Link from 'next/link';
+import { createAdminReadFlight } from '@/lib/admin-read-flight';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { AdminPageHeader } from '@/components/ui';
 import { SalesPulse, StockWatch } from './DashboardAnalytics';
@@ -28,7 +30,7 @@ function QueueIcon({ type }) {
 
 function ActionCard({ title, count, detail, href, tone, icon }) {
   return (
-    <a className="pf-dashboard-action" data-tone={count > 0 ? tone : undefined} href={href}>
+    <Link prefetch={false} className="pf-dashboard-action" data-tone={count > 0 ? tone : undefined} href={href}>
       <span className="pf-dashboard-action-label">
         <span className="pf-dashboard-action-icon"><QueueIcon type={icon} /></span>
         {title}
@@ -36,7 +38,7 @@ function ActionCard({ title, count, detail, href, tone, icon }) {
       </span>
       <strong className="pf-dashboard-action-count">{count ?? 'Unavailable'}</strong>
       <span className="pf-dashboard-action-detail">{detail}</span>
-    </a>
+    </Link>
   );
 }
 
@@ -75,7 +77,7 @@ function UpcomingPickups({ pickups }) {
     <section className="pf-dashboard-panel pf-dashboard-upcoming" aria-labelledby="dashboard-upcoming">
       <div className="pf-dashboard-block-heading">
         <h2 id="dashboard-upcoming" className="pf-dashboard-section-heading">Upcoming pickups</h2>
-        <a className="pf-dashboard-link" href="/admin/bookings">View bookings <span aria-hidden="true">&rarr;</span></a>
+        <Link prefetch={false} className="pf-dashboard-link" href="/admin/bookings">View bookings <span aria-hidden="true">&rarr;</span></Link>
       </div>
       {pickups.length === 0 ? (
         <p className="pf-dashboard-pickup-empty">No upcoming pickups.</p>
@@ -83,13 +85,13 @@ function UpcomingPickups({ pickups }) {
         <ul className="pf-dashboard-pickup-list">
           {pickups.map((pickup) => (
             <li key={pickup.id}>
-              <a className="pf-dashboard-pickup-row" href={`/admin/bookings?search=${encodeURIComponent(pickup.booking_code)}`}>
+              <Link prefetch={false} className="pf-dashboard-pickup-row" href={`/admin/bookings?search=${encodeURIComponent(pickup.booking_code)}`}>
                 <strong>{pickup.booking_code}</strong>
                 <time dateTime={pickup.expires_at}>{pickupDeadlineFormat.format(new Date(pickup.expires_at))} IST</time>
                 <span className="pf-dashboard-chip">
                   {pickup.status === 'CONFIRMED' ? 'Confirmed' : 'Awaiting collection'}
                 </span>
-              </a>
+              </Link>
             </li>
           ))}
         </ul>
@@ -101,6 +103,8 @@ function UpcomingPickups({ pickups }) {
 export default function AdminDashboardPage() {
   const [metrics, setMetrics] = useState(null);
   const latestRequest = useRef(0);
+  const metricReads = useRef(null);
+  if (!metricReads.current) metricReads.current = createAdminReadFlight();
   const [period, setPeriod] = useState('today');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
@@ -129,7 +133,7 @@ export default function AdminDashboardPage() {
         if (toVal) url += `&to=${encodeURIComponent(toVal)}`;
       }
 
-      const res = await fetch(url);
+      const res = await metricReads.current.read(url);
       if (requestId !== latestRequest.current) return;
 
       if (res.status === 401) {
@@ -139,7 +143,7 @@ export default function AdminDashboardPage() {
         return;
       }
 
-      const json = await res.json();
+      const json = res.body || {};
       if (!res.ok || !json.success) {
         throw new Error(json.error?.message || 'Failed to load dashboard metrics');
       }
@@ -156,6 +160,7 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     fetchMetrics(period, customFrom, customTo);
+    return () => { ++latestRequest.current; };
   }, [period, fetchMetrics]);
 
   const handlePeriodChange = (newPeriod) => {
@@ -399,9 +404,9 @@ export default function AdminDashboardPage() {
               <div className="pf-dashboard-block-heading">
                 <h3 className="pf-dashboard-section-heading">Needs attention</h3>
                 {metrics.truck.status === 'LIVE' && (
-                  <a className="pf-dashboard-chip pf-dashboard-chip-live" href="/admin/journeys">
+                  <Link prefetch={false} className="pf-dashboard-chip pf-dashboard-chip-live" href="/admin/journeys">
                     <span aria-hidden="true" /> Truck live · View tracking
-                  </a>
+                  </Link>
                 )}
               </div>
               <div className="pf-dashboard-trio">
@@ -441,8 +446,8 @@ export default function AdminDashboardPage() {
                 <Metric label="Amount collected" value={formatCurrency(metrics.transactions.final_paid_amount)} />
               </dl>
               <div className="pf-dashboard-chips">
-                <a className="pf-dashboard-link" href="/admin/bookings">View bookings <span aria-hidden="true">&rarr;</span></a>
-                <a className="pf-dashboard-link" href="/admin/transactions">View transactions <span aria-hidden="true">&rarr;</span></a>
+                <Link prefetch={false} className="pf-dashboard-link" href="/admin/bookings">View bookings <span aria-hidden="true">&rarr;</span></Link>
+                <Link prefetch={false} className="pf-dashboard-link" href="/admin/transactions">View transactions <span aria-hidden="true">&rarr;</span></Link>
               </div>
             </section>
             <section className="pf-dashboard-panel" aria-labelledby="dashboard-store">
@@ -456,8 +461,8 @@ export default function AdminDashboardPage() {
                 <Metric label="Enabled staff accounts" value={metrics.workers.active_workers} />
               </dl>
               <div className="pf-dashboard-chips">
-                <a className="pf-dashboard-link" href="/admin/subscriptions">Subscriptions →</a>
-                <a className="pf-dashboard-link" href="/admin/workers">Staff accounts →</a>
+                <Link prefetch={false} className="pf-dashboard-link" href="/admin/subscriptions">Subscriptions →</Link>
+                <Link prefetch={false} className="pf-dashboard-link" href="/admin/workers">Staff accounts →</Link>
               </div>
             </section>
           </div>

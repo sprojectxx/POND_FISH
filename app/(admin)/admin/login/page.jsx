@@ -1,5 +1,7 @@
 'use client';
 
+import { announceAdminSessionChange } from '@/lib/admin-read-flight';
+
 /**
  * ADMIN-01: Admin Login Page
  * Traceability:
@@ -87,9 +89,9 @@ export default function AdminLoginPage() {
       }
 
       // Successful login: authoritative session is stored in secure HttpOnly cookie.
-      // Cache non-sensitive user metadata strictly for UI hydration.
+      // Invalidate other tabs; the layout verifies fresh identity after navigation.
       if (typeof window !== 'undefined') {
-        localStorage.setItem('pondfish_admin_user', JSON.stringify(data.admin));
+        announceAdminSessionChange();
 
         const params = new URLSearchParams(window.location.search);
         let destination = (params.get('redirect') || '').trim();

@@ -111,7 +111,9 @@ export default function AdminNotificationsPage() {
   const [composerFeedback, setComposerFeedback] = useState(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [audiencePreview, setAudiencePreview] = useState(null);
-  const [plans, setPlans] = useState([]);
+  const [plans, setPlans] = useState(null);
+  const [plansError, setPlansError] = useState(false);
+  const [plansAttempt, setPlansAttempt] = useState(0);
 
   // Composer form fields
   const [composerForm, setComposerForm] = useState({
@@ -209,19 +211,25 @@ export default function AdminNotificationsPage() {
     }
   }, [activeTab, broadcastStatusFilter, inboxTypeFilter]);
 
-  // Load plans for target dropdown
+  // Only the specific-plan composer needs this authenticated lookup.
   useEffect(() => {
+    if (!showComposer || composerForm.audienceType !== 'SPECIFIC_PLAN') return;
+    const request = new AbortController();
     async function loadPlans() {
       try {
-        const res = await fetch('/api/v1/admin/subscriptions/plans');
+        const res = await fetch('/api/v1/admin/subscriptions/plans', { signal: request.signal });
         const data = await res.json();
-        if (data.success && Array.isArray(data.plans)) {
-          setPlans(data.plans);
-        }
-      } catch {}
+        if (!res.ok || !data.success || !Array.isArray(data.plans)) throw Error('Plans unavailable.');
+        if (!request.signal.aborted) setPlans(data.plans);
+      } catch {
+        if (!request.signal.aborted) setPlansError(true);
+      }
     }
+    setPlans(null);
+    setPlansError(false);
     loadPlans();
-  }, []);
+    return () => request.abort();
+  }, [showComposer, composerForm.audienceType, plansAttempt]);
 
   // Recipient scope preview in composer
   useEffect(() => {
@@ -1340,14 +1348,20 @@ export default function AdminNotificationsPage() {
                   <div style={{ marginTop: '8px' }}>
                     <AdminSelect
                       id="select-notif-plan"
+                      disabled={!plans?.length}
                       value={composerForm.planId}
                       onChange={(val) => setComposerForm({ ...composerForm, planId: val })}
                       options={[
                         { value: '', label: '-- Choose Plan --' },
-                        ...plans.map((p) => ({ value: p.id, label: p.name })),
+                        ...(plans || []).map((p) => ({ value: p.id, label: p.title || p.name })),
                       ]}
                       style={{ width: '100%' }}
                     />
+                    {!plans && !plansError && <small role="status">Loading subscription plans...</small>}
+                    {plans?.length === 0 && <small>No subscription plans available.</small>}
+                    {plansError && <p role="alert">Could not load subscription plans.{' '}
+                      <button type="button" onClick={() => setPlansAttempt(n => n + 1)}>Retry</button>
+                    </p>}
                   </div>
                 )}
 

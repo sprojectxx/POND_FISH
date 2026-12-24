@@ -31,6 +31,8 @@ export default function AdminCustomerSubscriptionsPage() {
 
   // Available Plans for purchase
   const [availablePlans, setAvailablePlans] = useState([]);
+  const [plansState, setPlansState] = useState('loading');
+  const [plansAttempt, setPlansAttempt] = useState(0);
 
   // Active Tab in Drawer: 'HISTORY' | 'LEDGER'
   const [activeTab, setActiveTab] = useState('HISTORY');
@@ -62,7 +64,6 @@ export default function AdminCustomerSubscriptionsPage() {
 
   // Initial load
   useEffect(() => {
-    fetchAvailablePlans();
     handleSearch('');
     const params = new URLSearchParams(window.location.search);
     const customerId = params.get('customerId');
@@ -82,17 +83,30 @@ export default function AdminCustomerSubscriptionsPage() {
     }
   }, [isPurchaseModalOpen, isAdjustModalOpen]);
 
-  const fetchAvailablePlans = async () => {
-    try {
-      const res = await fetch('/api/v1/admin/subscriptions/plans');
-      const data = await res.json();
-      if (data.success) {
-        setAvailablePlans((data.plans || []).filter((p) => p.active));
+  // Keep the customer directory on its own critical path. The purchase modal
+  // loads fresh, eligible plans; old results must not fill a reopened form.
+  useEffect(() => {
+    if (!isPurchaseModalOpen) return;
+    const request = new AbortController();
+    async function loadPlans() {
+      try {
+        const res = await fetch('/api/v1/admin/subscriptions/plans', { signal: request.signal });
+        const data = await res.json();
+        if (!res.ok || !data.success || !Array.isArray(data.plans)) throw Error('Subscription plans could not be loaded.');
+        const active = (data.plans || []).filter(plan => plan.active);
+        if (!request.signal.aborted) {
+          setAvailablePlans(active);
+          setPlansState('ready');
+          setSelectedPlanId(active[0]?.id || '');
+        }
+      } catch {
+        if (!request.signal.aborted) setPlansState('error');
       }
-    } catch (err) {
-      console.error('Error fetching plans:', err);
     }
-  };
+    setPlansState('loading');
+    loadPlans();
+    return () => request.abort();
+  }, [isPurchaseModalOpen, plansAttempt]);
 
   const handleSearch = async (queryToSearch) => {
     try {
@@ -170,9 +184,8 @@ export default function AdminCustomerSubscriptionsPage() {
     if (!cid) return;
     setSelectedCustomerId(cid);
     selectCustomer(cid);
-    if (availablePlans.length > 0) {
-      setSelectedPlanId(availablePlans[0].id);
-    }
+    setAvailablePlans([]);
+    setSelectedPlanId('');
     setPaymentSource('CASH');
     setConfirmedCash(false);
     setRazorpayDetails({ orderId: '', paymentId: '', signature: '' });
@@ -1476,6 +1489,7 @@ export default function AdminCustomerSubscriptionsPage() {
                   </label>
                   <AdminSelect
                     id="select-purchase-plan"
+                    disabled={!availablePlans.length}
                     value={selectedPlanId}
                     onChange={(val) => setSelectedPlanId(val)}
                     options={availablePlans.map((p) => ({
@@ -1485,6 +1499,11 @@ export default function AdminCustomerSubscriptionsPage() {
                     placeholder="Choose a subscription plan..."
                     style={{ width: '100%' }}
                   />
+                  {plansState === 'loading' && <small role="status">Loading subscription plans...</small>}
+                  {plansState === 'ready' && !availablePlans.length && <small>No active subscription plans available.</small>}
+                  {plansState === 'error' && <p role="alert">Could not load subscription plans.{' '}
+                    <button type="button" onClick={() => setPlansAttempt(n => n + 1)}>Retry</button>
+                  </p>}
                 </div>
 
                 {/* 3. Review Authoritative Amount + Credit Summary */}
@@ -1682,7 +1701,7 @@ export default function AdminCustomerSubscriptionsPage() {
                 <button
                   id="btn-confirm-purchase"
                   type="submit"
-                  disabled={actionLoading || (paymentSource === 'CASH' && !confirmedCash)}
+                  disabled={actionLoading || !selectedPlanId || (paymentSource === 'CASH' && !confirmedCash)}
                   style={{
                     background: paymentSource === 'CASH' && !confirmedCash ? '#94A3B8' : '#1E56A0',
                     color: '#FFFFFF',

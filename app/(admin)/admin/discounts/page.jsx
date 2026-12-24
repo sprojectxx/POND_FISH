@@ -12,7 +12,9 @@ import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton, AdminPag
 
 export default function AdminDiscountsPage() {
   const [discounts, setDiscounts] = useState([]);
-  const [fishList, setFishList] = useState([]);
+  const [fishOptions, setFishOptions] = useState(null);
+  const [fishAttempt, setFishAttempt] = useState(0);
+  const fishList = fishOptions?.rows || [];
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [search, setSearch] = useState('');
@@ -44,23 +46,14 @@ export default function AdminDiscountsPage() {
     try {
       setLoading(true);
       setErrorMsg(null);
-      const [discRes, fishRes] = await Promise.all([
-        fetch('/api/v1/admin/discounts'),
-        fetch('/api/v1/admin/fish'),
-      ]);
-
+      const discRes = await fetch('/api/v1/admin/discounts');
       const discData = await discRes.json();
-      const fishData = await fishRes.json();
 
       if (discData.success) {
         setDiscounts(discData.discounts || []);
         setHasLoaded(true);
       } else {
         setErrorMsg(discData.error?.message || 'Failed to load discounts.');
-      }
-
-      if (fishData.success) {
-        setFishList(fishData.fish || []);
       }
     } catch (err) {
       setErrorMsg(err.message || 'Network error fetching discounts.');
@@ -72,6 +65,24 @@ export default function AdminDiscountsPage() {
   useEffect(() => {
     fetchData();
   }, []);
+
+  // The list does not render fish details. Fetch fresh options only for an editor.
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const request = new AbortController();
+    async function loadEditorFish() {
+      try {
+        const res = await fetch('/api/v1/admin/fish', { signal: request.signal });
+        const data = await res.json();
+        if (!res.ok || !data.success || !Array.isArray(data.fish)) throw Error('Fish options could not be loaded.');
+        if (!request.signal.aborted) setFishOptions({ rows: data.fish });
+      } catch {
+        if (!request.signal.aborted) setFishOptions({ error: 'Could not load fish options.' });
+      }
+    }
+    loadEditorFish();
+    return () => request.abort();
+  }, [isModalOpen, fishAttempt]);
 
   // Lock body scroll and handle Escape key when modals are open
   useEffect(() => {
@@ -106,6 +117,7 @@ export default function AdminDiscountsPage() {
       expires_at: nextWeek.toISOString().slice(0, 16),
       active: true,
     });
+    setFishOptions(null);
     setIsModalOpen(true);
   };
 
@@ -120,6 +132,7 @@ export default function AdminDiscountsPage() {
       expires_at: d.expires_at ? new Date(d.expires_at).toISOString().slice(0, 16) : '',
       active: d.active !== false,
     });
+    setFishOptions(null);
     setIsModalOpen(true);
   };
 
@@ -726,14 +739,21 @@ export default function AdminDiscountsPage() {
                   Target Product
                 </label>
                 <AdminSelect
+                  id="select-discount-fish"
+                  disabled={!fishOptions?.rows}
                   value={formData.fish_id}
                   onChange={(val) => setFormData({ ...formData, fish_id: val })}
                   options={[
                     { value: '', label: 'Storewide (Applies to all varieties)' },
+                    ...(!fishOptions?.rows && editingDiscount?.fish_id ? [{ value: editingDiscount.fish_id, label: editingDiscount.fish_name || 'Current fish' }] : []),
                     ...fishList.map((f) => ({ value: f.id, label: f.name })),
                   ]}
                   style={{ width: '100%' }}
                 />
+                {!fishOptions && <small role="status">Loading fish options...</small>}
+                {fishOptions?.error && <p role="alert">{fishOptions.error}{' '}
+                  <button type="button" onClick={() => { setFishOptions(null); setFishAttempt(n => n + 1); }}>Retry</button>
+                </p>}
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '14px' }}>
@@ -865,7 +885,7 @@ export default function AdminDiscountsPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={actionLoading}
+                  disabled={actionLoading || !fishOptions?.rows}
                   style={{
                     background: '#1E56A0',
                     border: 'none',

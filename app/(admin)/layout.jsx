@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { getAdminLoginUrl, isPortalSubdomain } from '@/lib/portal-routing';
+import { createAdminReadFlight, ADMIN_SESSION_REVISION_KEY, announceAdminSessionChange } from '@/lib/admin-read-flight';
 import './admin.css';
 
 export default function AdminLayout({ children }) {
@@ -25,7 +26,7 @@ export default function AdminLayout({ children }) {
 
   const [mounted, setMounted] = useState(false);
   const [adminUser, setAdminUser] = useState(null);
-  const [checkingAuth, setCheckingAuth] = useState(false);
+  const [checkingAuth, setCheckingAuth] = useState(true);
   const [networkError, setNetworkError] = useState(false);
   const [serviceError, setServiceError] = useState(null);
   const [permissionError, setPermissionError] = useState(null);
@@ -33,17 +34,25 @@ export default function AdminLayout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarHovered, setSidebarHovered] = useState(false);
 
-  const abortControllerRef = useRef(null);
+  const authReads = useRef(null);
+  if (!authReads.current) authReads.current = createAdminReadFlight();
+  const authGeneration = useRef(0);
 
   useEffect(() => {
     setMounted(true);
-    try {
-      const cached = localStorage.getItem('pondfish_admin_user');
-      if (cached) {
-        setAdminUser(JSON.parse(cached));
-        setCheckingAuth(false);
+    // Drop metadata left by older site versions; never trust it for hydration.
+    try { localStorage.removeItem('pondfish_admin_user'); } catch {}
+    const onSessionChange = (event) => {
+      if (event.key === ADMIN_SESSION_REVISION_KEY) {
+        ++authGeneration.current;
+        authReads.current.reset();
+        // A different tab changed the HttpOnly cookie. Forget all mounted
+        // page state and requests before entering the new session.
+        window.location.reload();
       }
-    } catch {}
+    };
+    window.addEventListener('storage', onSessionChange);
+    return () => window.removeEventListener('storage', onSessionChange);
   }, []);
 
   const toggleSidebar = () => {
@@ -59,6 +68,7 @@ export default function AdminLayout({ children }) {
   };
 
   const verifyAuth = useCallback(async () => {
+    const generation = ++authGeneration.current;
     const isLogin = Boolean(
       isLoginPage ||
       (typeof window !== 'undefined' && (
@@ -70,6 +80,8 @@ export default function AdminLayout({ children }) {
     );
 
     if (isLogin) {
+      authReads.current.reset();
+      setAdminUser(null);
       setCheckingAuth(false);
       setNetworkError(false);
       setServiceError(null);
@@ -77,32 +89,19 @@ export default function AdminLayout({ children }) {
       return;
     }
 
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    const hasCachedUser = Boolean(adminUser || (typeof window !== 'undefined' && localStorage.getItem('pondfish_admin_user')));
-    if (!hasCachedUser) {
-      setCheckingAuth(true);
-    }
+    setCheckingAuth(true);
     setNetworkError(false);
     setServiceError(null);
     setPermissionError(null);
 
     try {
-      const res = await fetch('/api/v1/admin/auth/me', {
-        headers: {
-          'Cache-Control': 'no-cache, no-store, must-revalidate',
-        },
-        signal: controller.signal,
-      });
+      const res = await authReads.current.read('/api/v1/admin/auth/me?summary=1');
+      if (generation !== authGeneration.current) return;
 
       // 401: Confirmed unauthenticated / expired / revoked session -> redirect to login
       if (res.status === 401) {
         if (typeof window !== 'undefined') {
-          localStorage.removeItem('pondfish_admin_user');
+          try { localStorage.removeItem('pondfish_admin_user'); } catch {}
           setAdminUser(null);
           setCheckingAuth(false);
 
@@ -134,7 +133,7 @@ export default function AdminLayout({ children }) {
       if (!res.ok) {
         let errorMsg = 'Session verification temporarily unavailable. Please retry.';
         try {
-          const errJson = await res.json();
+          const errJson = res.body;
           if (errJson?.error?.message) {
             errorMsg = errJson.error.message;
           }
@@ -145,26 +144,23 @@ export default function AdminLayout({ children }) {
         return;
       }
 
-      const data = await res.json();
+      const data = res.body || {};
       if (data.success && data.admin) {
         setAdminUser(data.admin);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('pondfish_admin_user', JSON.stringify(data.admin));
-        }
       } else {
         console.warn('[AdminLayout] Incomplete auth response:', data);
         setServiceError({ status: 200, message: 'Invalid session profile data received.' });
         setAdminUser(null);
       }
     } catch (err) {
-      if (err.name === 'AbortError') {
+      if (generation !== authGeneration.current || err.name === 'AbortError') {
         return;
       }
       console.error('[AdminLayout] Session verification error:', err);
       setNetworkError(true);
       setAdminUser(null);
     } finally {
-      if (!controller.signal.aborted) {
+      if (generation === authGeneration.current) {
         setCheckingAuth(false);
       }
     }
@@ -174,11 +170,9 @@ export default function AdminLayout({ children }) {
   // Does NOT re-verify on every internal route navigation to prevent redundant latency and connection pool spikes
   useEffect(() => {
     verifyAuth();
-    return () => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-    };
+    // StrictMode immediately repeats this effect. Invalidate the observer,
+    // not its in-flight GET; the second observer joins the same fresh read.
+    return () => { ++authGeneration.current; };
   }, [verifyAuth]);
 
   // Auto-close menu on route change
@@ -208,6 +202,10 @@ export default function AdminLayout({ children }) {
   const closeMenu = () => setMobileMenuOpen(false);
 
   const handleLogout = async () => {
+    ++authGeneration.current;
+    authReads.current.reset();
+    setAdminUser(null);
+    setCheckingAuth(true);
     try {
       await fetch('/api/v1/admin/auth/logout', {
         method: 'POST',
@@ -218,7 +216,7 @@ export default function AdminLayout({ children }) {
     } catch {}
 
     if (typeof window !== 'undefined') {
-      localStorage.removeItem('pondfish_admin_user');
+      announceAdminSessionChange();
       setAdminUser(null);
       setCheckingAuth(false);
       window.location.href = getAdminLoginUrl();
@@ -243,29 +241,16 @@ export default function AdminLayout({ children }) {
     }
   }
 
-  // If checking authentication after mount, show loading shell
-  if (mounted && checkingAuth && !adminUser) {
+  // Keep protected pages unmounted until the fresh server verification.
+  // No full-screen loading card or unverified identity. Persistent failures
+  // below still show the actionable retry or access-denied screen.
+  if (!adminUser && (checkingAuth || (!networkError && !serviceError && !permissionError))) {
     return (
-      <div style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: '#F0F5FA',
-        color: '#0F2C59',
-        fontFamily: 'Inter, system-ui, sans-serif',
-      }}>
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '56px', height: '56px', borderRadius: '50%', background: '#E0F2FE', color: '#1E56A0', marginBottom: '16px' }}>
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-            </svg>
-          </div>
-          <div style={{ fontSize: '16px', fontWeight: '800', color: '#0F2C59', marginBottom: '4px' }}>Loading Dashboard...</div>
-          <div style={{ fontSize: '13px', color: '#64748B' }}>Connecting to secure session</div>
-        </div>
-      </div>
+      <div
+        aria-busy="true"
+        aria-label="Checking administrator session"
+        style={{ minHeight: '100vh', background: '#F0F5FA' }}
+      />
     );
   }
 

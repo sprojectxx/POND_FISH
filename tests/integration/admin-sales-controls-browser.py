@@ -209,7 +209,7 @@ def main():
     deps=folder/"node_modules"
     proc=log=None
     try:
-        for f in ["jsconfig.json","app/(admin)/admin.css","app/(admin)/layout.jsx","lib/portal-routing.js",
+        for f in ["jsconfig.json","app/(admin)/admin.css","app/(admin)/layout.jsx","lib/portal-routing.js","lib/admin-read-flight.js",
                   "app/(admin)/admin/sales-controls/page.jsx","app/(admin)/admin/sales-controls/sales.module.css",
                   "components/ui/AdminPageHeader.jsx","components/ui/RefreshIcon.jsx"]:
             dest=folder/f

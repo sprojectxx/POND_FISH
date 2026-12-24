@@ -14,13 +14,17 @@ export const dynamic = 'force-dynamic';
 export async function GET(request) {
   try {
     const admin = await authenticateAdminAsync(request);
-    const profile = await rbacEngine.getAdminProfile(admin.id);
+    const summary = request.url ? new URL(request.url).searchParams.get('summary') === '1' : false;
+    const profile = await rbacEngine.getAdminProfile(admin.id, {
+      verifiedIdentity: admin,
+      includeSecurityFootprint: !summary,
+    });
 
     return NextResponse.json({
       success: true,
       admin: profile,
       timestamp: new Date().toISOString(),
-    });
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     if (
       error.code === 'SESSION_REGISTRY_UNAVAILABLE' ||

@@ -49,6 +49,10 @@ let mockSessionRegistry = {};
 const pool = require('../../lib/db/pool');
 pool.query = async (text, params) => {
   const queryStr = typeof text === 'string' ? text : text?.text || '';
+  if (queryStr.includes('AS registry_value')) {
+    assert.deepStrictEqual(params?.[0], 'admin_active_sessions');
+    return { rows: [{ registry_value: JSON.stringify(mockSessionRegistry), ...(mockAdmins[params[1]] || { id: null }) }] };
+  }
   if (queryStr.includes('SELECT value FROM settings WHERE key = $1')) {
     const key = params?.[0];
     if (key === 'admin_active_sessions') {

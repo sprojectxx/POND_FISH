@@ -213,7 +213,7 @@ test('Production Resilience: RBAC Session Registry Failure Isolation', async (t)
     pool.query = async (text) => {
       if (typeof text === 'string' && text.includes('FROM settings WHERE key = $1')) {
         return {
-          rows: [{ value: '{ corrupted json !! not valid }' }],
+          rows: [{ registry_value: '{ corrupted json !! not valid }' }],
         };
       }
       return unexpectedDb('unmatched registry query');
@@ -250,7 +250,7 @@ test('Production Resilience: RBAC Session Registry Failure Isolation', async (t)
     pool.query = async (text) => {
       if (typeof text === 'string' && text.includes('FROM settings WHERE key = $1')) {
         return {
-          rows: [{ value: JSON.stringify({ 'other-active-session': { expiresAt: Date.now() + 10000 } }) }],
+          rows: [{ registry_value: JSON.stringify({ 'other-active-session': { expiresAt: Date.now() + 10000 } }) }],
         };
       }
       return unexpectedDb('unmatched registry query');
@@ -366,6 +366,9 @@ test('Production Resilience: Additional Regression Tests', async (t) => {
       throw new Error('SELECT * FROM secret_table WHERE error = 1');
     };
     pool.query = async (text) => {
+      if (typeof text === 'string' && text.includes('AS registry_value')) {
+        throw new Error('SELECT * FROM secret_table WHERE error = 1');
+      }
       if (typeof text === 'string' && text.includes('FROM settings WHERE key = $1')) {
         return { rows: [{ value: JSON.stringify({ 's-500': { expiresAt: Date.now() + 60000 } }) }] };
       }
