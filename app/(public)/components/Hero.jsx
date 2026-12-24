@@ -6,24 +6,17 @@ import { ArrowRight } from './Icons';
 export default function Hero() {
   return (
     <section id="home" className="pf-hero-full">
-      {/* Desktop Full-Bleed Banner Layer */}
-      <div className="pf-hero-bg-desktop">
-        <img
-          src="https://pondfish-cdn.sprojectxx.workers.dev/fish-assets/banner.png"
-          alt="Fresh fish catch on lake"
-          className="pf-hero-img-desktop"
-        />
-        <div className="pf-hero-gradient-desktop" />
-      </div>
-
-      {/* Mobile Full-Bleed Banner Layer */}
-      <div className="pf-hero-bg-mobile">
-        <img
-          src="https://pondfish-cdn.sprojectxx.workers.dev/fish-assets/banner_phone.png"
-          alt="Fresh fish catch on lake"
-          className="pf-hero-img-mobile"
-        />
-        <div className="pf-hero-gradient-mobile" />
+      <div className="pf-hero-bg">
+        <picture>
+          <source media="(min-width: 640px)" srcSet="https://pondfish-cdn.sprojectxx.workers.dev/fish-assets/banner.png" />
+          <img
+            src="https://pondfish-cdn.sprojectxx.workers.dev/fish-assets/banner_phone.png"
+            alt="Fresh fish catch on lake"
+            className="pf-hero-img"
+            fetchpriority="high"
+          />
+        </picture>
+        <div className="pf-hero-gradient" />
       </div>
 
       {/* Content Container (Layered above the background and gradient) */}

@@ -1,0 +1,23 @@
+[
+  "app/(public)/account/BookingDetails.jsx",
+  "app/(public)/account/BookingHistory.module.css",
+  "app/(public)/account/FreshStockPreference.jsx",
+  "app/(public)/account/ReorderAction.jsx",
+  "app/(public)/account/OrderReview.jsx",
+  "app/(public)/account/PlanWallet.jsx",
+  "app/(public)/account/PlanWallet.module.css",
+  "app/(public)/account/ProfileTransactions.jsx",
+  "app/(public)/account/ProfileTransactions.module.css",
+  "app/(public)/account/page.jsx",
+  "app/(public)/components/HeaderCart.jsx",
+  "app/(public)/components/HeaderCart.module.css",
+  "app/(public)/components/Icons.jsx",
+  "app/(public)/components/CustomerAuthModal.jsx",
+  "app/(public)/components/CustomerAuthModal.module.css",
+  "app/(public)/lib/customer-session.js",
+  "app/(public)/checkout/FishThumbnail.jsx",
+  "app/(public)/checkout/checkout.module.css",
+  "app/(public)/checkout/SalesPriceRows.jsx",
+  "lib/cart-limit.js",
+  "lib/reorder-cart.js"
+]

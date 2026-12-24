@@ -9,6 +9,7 @@
  */
 
 import OrderAssignment from '@/components/ui/OrderAssignment';
+import PickupSummary from '@/components/ui/PickupSummary';
 import RefreshIcon from '@/components/ui/RefreshIcon';
 import React, { useState, useEffect, useCallback, useTransition } from 'react';
 import { AdminSubNav, AdminPagination, AdminSelect, AdminTableSkeleton, AdminPageHeader } from '@/components/ui';
@@ -763,6 +764,7 @@ export default function AdminBookingsPage() {
                               {displayStatus === 'OVERDUE' ? 'Deadline passed' : isExpired ? 'Expired' : 'Pick up by'}
                             </div>
                             <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
+                              <PickupSummary booking={b} compact />
                               {b.expires_at
                                 ? new Date(b.expires_at).toLocaleString('en-IN', {
                                     timeZone: 'Asia/Kolkata',
@@ -1077,6 +1079,7 @@ export default function AdminBookingsPage() {
                     <div style={{ fontSize: '12px', fontWeight: '700', color: '#64748B', textTransform: 'uppercase', marginBottom: '12px' }}>
                       Pickup timeline
                     </div>
+                    <PickupSummary booking={bookingDetail} />
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', fontSize: '12px' }}>
                       <div>
                         <div style={{ color: '#64748B' }}>CREATED AT</div>

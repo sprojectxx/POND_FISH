@@ -8,6 +8,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import PickupSummary from '@/components/ui/PickupSummary';
 import { useRouter } from 'next/navigation';
 
 const STATUS_TABS = [
@@ -250,6 +251,7 @@ export default function WorkerBookingQueuePage() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
                       <span style={{ fontSize: '15px', fontWeight: '900', color: '#0F2C59', fontFamily: 'monospace' }}>
                         {booking.booking_code}
+                        <PickupSummary booking={booking} compact />
                         {booking.claimed_name && <small style={{ display: 'block' }}>Claimed by {booking.claimed_name}</small>}
                       </span>
                       {getStatusBadge(booking.status, booking.expires_at)}

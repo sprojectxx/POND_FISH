@@ -9,9 +9,15 @@ const next = require('next');
 const { initWebSocketServer } = require('./lib/realtime/ws-server');
 
 const dev = process.env.NODE_ENV !== 'production';
-const app = next({ dev });
+const port = Number(process.env.PORT || '3000');
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid HTTP server port');
+// Next's custom-server adapter needs these to build an absolute Request URL.
+// An internal process marker, set here from the actual listen port, lets the
+// origin guard recognize the two supported local aliases without trusting a
+// client's arbitrary Host or proxy headers. The listener binding is unchanged.
+process.env.PONDFISH_INTERNAL_UNIFIED_SERVER_PORT = String(port);
+const app = next({ dev, hostname: 'localhost', port });
 const handle = app.getRequestHandler();
-const port = parseInt(process.env.PORT || '3000', 10);
 
 app.prepare().then(() => {
   const server = http.createServer((req, res) => {
@@ -34,6 +40,21 @@ app.prepare().then(() => {
     }
   });
 
+  // Background expiry for the always-on unified server. The authenticated
+  // booking expiry cron remains the serverless fallback; the payment endpoint
+  // also sweeps before starting a new hold. Never contact the gateway here.
+  let sweepingPaymentHolds=false;
+  const holdTimer=setInterval(async()=>{
+    if(sweepingPaymentHolds)return;
+    sweepingPaymentHolds=true;
+    try{
+      const {getPool}=require('./lib/db/pool');
+      await require('./lib/engines/checkout-stock-holds').sweepStockHolds(getPool());
+    }catch(e){console.warn('[PAYMENT HOLD SWEEP]',e.code||'SWEEP_FAILED');}
+    finally{sweepingPaymentHolds=false;}
+  },60_000);
+  holdTimer.unref();
+  server.once('close',()=>clearInterval(holdTimer));
   server.listen(port, (err) => {
     if (err) throw err;
     console.log(`> PondFish Unified Server ready on http://localhost:${port}`);

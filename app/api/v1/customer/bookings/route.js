@@ -205,6 +205,7 @@ export async function POST(request) {
       );
     }
 
+    if (['SALES_INVALID_INPUT','PICKUP_UNAVAILABLE','RECOMMENDATION_UNAVAILABLE','SALES_NOT_READY'].includes(error.code)) return NextResponse.json({success:false,error:{code:error.code,message:error.message}}, {status:error.status || 409});
     if (error.code === 'CHECKOUT_CHANGED') {
       return NextResponse.json({ success: false, error: { code: error.code, message: error.message } }, { status: 409 });
     }

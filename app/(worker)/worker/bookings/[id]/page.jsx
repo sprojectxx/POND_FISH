@@ -7,10 +7,24 @@
  * payment verification, handover confirmation, and atomic completion with QR invalidation.
  */
 
+import PickupSummary from '@/components/ui/PickupSummary';
 import OrderAssignment from '@/components/ui/OrderAssignment';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+
+const rupees = new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'});
+function hasPickupBalance(booking) {
+  return booking?.sales_snapshot?.tender === 'PAY_AT_PICKUP';
+}
+function exactCollection(booking, value) {
+  if (!hasPickupBalance(booking)) return true;
+  const due=booking.sales_snapshot.balanceDue;
+  if (typeof due!=='number' || !Number.isFinite(due) || due<0 ||
+      Math.abs(due*100-Math.round(due*100))>=1e-7 ||
+      !/^\d+(?:\.\d{1,2})?$/.test(value) || !Number.isSafeInteger(Math.round(Number(value)*100))) return false;
+  return Math.round(Number(value)*100)===Math.round(due*100);
+}
 
 export default function WorkerBookingDetailsPage({ params }) {
   const router = useRouter();
@@ -26,6 +40,8 @@ export default function WorkerBookingDetailsPage({ params }) {
   const [completed, setCompleted] = useState(false);
   const [completedTxn, setCompletedTxn] = useState(null);
   const [handoverConfirmed, setHandoverConfirmed] = useState(false);
+  const [cashReceived,setCashReceived] = useState('');
+  useEffect(()=>{setCashReceived('');setHandoverConfirmed(false);},[bookingId,booking?.sales_snapshot?.balanceDue,booking?.claimed_by,booking?.status]);
   const [prepChecklist, setPrepChecklist] = useState({
     inspected: false,
     cutAndCleaned: false,
@@ -101,6 +117,11 @@ export default function WorkerBookingDetailsPage({ params }) {
 
   // Handle final completion: PENDING_COLLECTION -> COMPLETED
   async function handleCompleteOrder() {
+    if (completing) return;
+    if (!exactCollection(booking,cashReceived)) {
+      alert('Enter the exact pickup balance received in cash before handing over the order.');
+      return;
+    }
     if (!handoverConfirmed) {
       alert('Please confirm that the fresh fish has been physically handed over to the customer.');
       return;
@@ -115,6 +136,7 @@ export default function WorkerBookingDetailsPage({ params }) {
           'Content-Type': 'application/json',
         },
         credentials: 'include',
+        ...(hasPickupBalance(booking) && {body:JSON.stringify({collection:{method:'CASH',amountReceived:Number(cashReceived)}})}),
       });
 
       const json = await res.json();
@@ -173,6 +195,10 @@ export default function WorkerBookingDetailsPage({ params }) {
     );
   }
 
+  const payAtPickup = hasPickupBalance(booking);
+  const balanceDue = payAtPickup ? booking.sales_snapshot.balanceDue : 0;
+  const validBalance = typeof balanceDue==='number' && Number.isFinite(balanceDue) && balanceDue>=0;
+  const collectionReady = exactCollection(booking,cashReceived);
   const items = booking.items || [];
   const expiresAt = new Date(booking.expires_at);
   const isExpired = expiresAt < new Date() && booking.status !== 'COMPLETED' && booking.status !== 'CANCELLED';
@@ -289,8 +315,9 @@ export default function WorkerBookingDetailsPage({ params }) {
                 {booking.customer_phone || 'Registered Mobile'}
               </div>
               <div style={{ fontSize: '12px', color: '#64748B' }}>
-                Pickup Window: <span style={{ color: isExpired ? '#DC2626' : '#0F2C59', fontWeight: '700' }}>
-                  {isExpired ? 'EXPIRED' : expiresAt.toLocaleString('en-IN')}
+                <PickupSummary booking={booking} />
+                Pickup deadline: <span style={{ color: isExpired ? '#DC2626' : '#0F2C59', fontWeight: '700' }}>
+                  {isExpired ? 'EXPIRED' : expiresAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST'}
                 </span>
               </div>
             </div>
@@ -328,7 +355,11 @@ export default function WorkerBookingDetailsPage({ params }) {
                 }}
               >
                 <span style={{ color: '#0F2C59' }}>Counter Balance Due:</span>
-                <span style={{ color: '#15803D' }}>₹0 (Fully Paid)</span>
+                {payAtPickup
+                  ? <span style={{color:booking.status==='COMPLETED'?'#15803D':isTerminal?'#64748B':'#991B1B'}}>
+                      {!validBalance?'Balance unavailable':booking.status==='COMPLETED'?rupees.format(balanceDue)+' collected':isTerminal?'Not collected ('+rupees.format(balanceDue)+')':rupees.format(balanceDue)+' at pickup'}
+                    </span>
+                  : <span style={{ color: '#15803D' }}>₹0 (Fully Paid)</span>}
               </div>
             </div>
           </div>
@@ -440,6 +471,21 @@ export default function WorkerBookingDetailsPage({ params }) {
               Final Order Handover & Fulfillment
             </h3>
 
+            {payAtPickup && <div style={{border:'1px solid #ebc0bc',borderRadius:'10px',background:'#fff8f6',padding:'16px',marginBottom:'16px'}}>
+              <strong style={{color:'#952d27',display:'block'}}>Pay at pickup · Cash</strong>
+              <p style={{fontSize:'14px',margin:'7px 0'}}>{validBalance?'Collect '+rupees.format(balanceDue)+' now before handing over this order.':'Balance is unavailable. Contact the store manager; do not hand over the fish.'}</p>
+              <label style={{display:'grid',gap:6,fontSize:13,fontWeight:700,maxWidth:280}}>
+                Exact cash received (₹)
+                <input id="pickup-cash-received" type="text" inputMode="decimal" autoComplete="off"
+                  disabled={completing||!validBalance} placeholder={balanceDue===0?'Enter 0 if nothing is due':'Enter amount received'} value={cashReceived}
+                  onChange={e=>{setCashReceived(e.target.value);setHandoverConfirmed(false);}}
+                  style={{padding:'10px 12px',width:'100%',border:'1px solid #9daab9',borderRadius:7,fontSize:17,boxSizing:'border-box'}}/>
+              </label>
+              <p role="status" style={{fontSize:12,margin:'8px 0 0',color:collectionReady?'#15803D':'#952d27'}}>
+                {collectionReady?'Exact amount entered. Confirm handover only after receiving it.':'Payment must match the exact remaining balance. No advance payment was collected.'}
+              </p>
+            </div>}
+
             <label
               style={{
                 display: 'flex',
@@ -456,6 +502,7 @@ export default function WorkerBookingDetailsPage({ params }) {
               <input
                 type="checkbox"
                 checked={handoverConfirmed}
+                disabled={!collectionReady||completing}
                 onChange={(e) => setHandoverConfirmed(e.target.checked)}
                 style={{ width: '20px', height: '20px', cursor: 'pointer' }}
               />
@@ -466,7 +513,7 @@ export default function WorkerBookingDetailsPage({ params }) {
 
             <button
               onClick={handleCompleteOrder}
-              disabled={completing || !handoverConfirmed}
+              disabled={completing || !handoverConfirmed || !collectionReady}
               style={{
                 width: '100%',
                 padding: '16px',
@@ -476,8 +523,8 @@ export default function WorkerBookingDetailsPage({ params }) {
                 color: '#FFFFFF',
                 fontSize: '15px',
                 fontWeight: '800',
-                cursor: completing || !handoverConfirmed ? 'not-allowed' : 'pointer',
-                opacity: completing || !handoverConfirmed ? 0.4 : 1,
+                cursor: completing || !handoverConfirmed || !collectionReady ? 'not-allowed' : 'pointer',
+                opacity: completing || !handoverConfirmed || !collectionReady ? 0.4 : 1,
                 boxShadow: '0 4px 12px rgba(21, 128, 61, 0.25)',
               }}
             >

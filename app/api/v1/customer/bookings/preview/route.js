@@ -33,16 +33,17 @@ export async function POST(request) {
   try {
     const session = authenticateRequest(request);
     const body = await request.json().catch(() => null);
-    const preview = await previewCheckout(session.customerId, { isDemo: session.demo === true, webItems: body?.webItems });
+    const preview = await previewCheckout(session.customerId, { isDemo: session.demo === true, webItems: body?.webItems, salesSelection: body?.salesSelection, tender: body?.tender });
 
     return NextResponse.json({
       success: true,
-      data: !session.demo && body?.webItems !== undefined && preview.paymentGateway && isWebRazorpayTestEnabled()
+      data: !session.demo && body?.webItems !== undefined && preview.paymentGateway?.onlineHoldAvailable && preview.tender==='ONLINE' && isWebRazorpayTestEnabled()
         ? { ...preview, paymentGateway: { ...preview.paymentGateway, webTestEnabled: true } }
         : preview,
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
+    if (['SALES_INVALID_INPUT','PICKUP_UNAVAILABLE','RECOMMENDATION_UNAVAILABLE','SALES_NOT_READY'].includes(error.code)) return NextResponse.json({success:false,error:{code:error.code,message:error.message}}, {status:error.status || 409});
     if (error.code === 'UNAUTHORIZED') {
       return NextResponse.json(
         {

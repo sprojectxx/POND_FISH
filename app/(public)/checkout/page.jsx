@@ -8,10 +8,21 @@ import { customerFetch, getCustomerSession } from '../lib/customer-session';
 import { storeLocation } from '../lib/store-location';
 import CheckoutReceipt, { makeReceipt } from './CheckoutReceipt';
 import { openTestPayment } from './razorpay-test-client';
+import SalesChoices from './SalesChoices';
+import CheckoutOffers from './CheckoutOffers';
 import styles from './checkout.module.css';
 
+const DEFAULT_SELECTION = Object.freeze({ pickup: null, recommendedFishId: null });
 const WEB_CART_KEY = 'pondfish_web_cart';
+const PICKUP_TENDER = 'PAY_AT_PICKUP';
 
+function matchesPending(pending, selectionKey, baseKey, sales, tender='ONLINE') {
+  // Pre-sales checkouts stored just the item array. Reuse their attempt ID for
+  // an unchanged standard pickup, including a retry after the response was lost.
+  return pending?.selection === selectionKey || (
+    pending?.selection === baseKey && !sales.pickup && !sales.recommendedFishId && tender==='ONLINE'
+  );
+}
 function editCart() {
   window.dispatchEvent(new Event('pondfish-open-cart'));
 }
@@ -28,13 +39,39 @@ export default function CheckoutPage() {
   const [placingOrder, setPlacingOrder] = useState(false);
   const [reviewLoading, setReviewLoading] = useState(false);
   const [review, setReview] = useState(null);
+  const [choiceState, setChoiceState] = useState(null);
+  const [offerCatalog, setOfferCatalog] = useState(null);
   const lastAutoReview = useRef(null);
   const placing = useRef(false);
 
   const selection = localCart.map(item => ({ fishId: item.fishId, quantity: Number(item.weightKg) }));
-  const selectionKey = JSON.stringify(selection);
+  const baseKey = JSON.stringify(selection);
+  const customer = session?.customer?.id;
+  const choiceContext = JSON.stringify([customer ?? null, baseKey]);
+  const choicesReady = choiceState?.context === choiceContext;
+  const salesSelection = choicesReady ? choiceState.value : DEFAULT_SELECTION;
+  const tender = choicesReady && choiceState.tender===PICKUP_TENDER ? PICKUP_TENDER : 'ONLINE';
+  const selectionKey = JSON.stringify({ webItems: selection, salesSelection, ...(tender===PICKUP_TENDER?{tender}:{}) });
   const activeReview = review?.selectionKey === selectionKey && review?.token === session?.token ? review : null;
   const attemptKey = 'pondfish_web_checkout:' + session?.customer?.id;
+
+  // Restore the exact reviewed selection if an earlier submit lost its response.
+  useEffect(() => {
+    if (!ready || !session?.token) return;
+    let value = DEFAULT_SELECTION, restoredTender='ONLINE';
+    try {
+      const previous = JSON.parse(localStorage.getItem(attemptKey) || 'null');
+      if (previous?.baseKey === baseKey && previous?.salesSelection) {
+        value = previous.salesSelection;
+        if(previous.tender===PICKUP_TENDER)restoredTender=PICKUP_TENDER;
+      }
+      else {
+        const payment = JSON.parse(localStorage.getItem('pondfish_web_test_payment:' + customer) || 'null');
+        if (payment?.baseKey === baseKey && payment.salesSelection) value = payment.salesSelection;
+      }
+    } catch {}
+    setChoiceState(current => current?.context === choiceContext ? current : { context: choiceContext, value, tender:restoredTender });
+  }, [ready, session?.token, attemptKey, baseKey, choiceContext, customer]);
 
   const syncSession = useCallback(() => setSession(getCustomerSession()), []);
   const loadLocalCart = useCallback(() => {
@@ -65,30 +102,32 @@ export default function CheckoutPage() {
 
   const handleReviewOrder = useCallback(async () => {
     const token = session?.token;
-    if (!token || selectionKey === '[]' || placing.current) return;
+    if (!token || !choicesReady || baseKey === '[]' || placing.current) return;
     setErrorMsg(null);
     setReviewLoading(true);
     try {
       const pending = JSON.parse(localStorage.getItem(attemptKey) || 'null');
-      if (pending?.selection === selectionKey && pending.quote?.webQuoteKey) {
+      if (matchesPending(pending, selectionKey, baseKey, JSON.parse(selectionKey).salesSelection, JSON.parse(selectionKey).tender) && pending.quote?.webQuoteKey) {
         setReview({ selectionKey, token, quote: pending.quote });
+        setOfferCatalog({ baseKey, token, sales: pending.quote.sales, paymentGateway:pending.quote.paymentGateway });
         return;
       }
       const res = await customerFetch('/api/v1/customer/bookings/preview', {
         method: 'POST',
-        body: JSON.stringify({ webItems: JSON.parse(selectionKey) }),
+        body: selectionKey,
       });
       if (!res.ok || !res.data?.data) throw new Error(res.data?.error?.message || 'Unable to review the order.');
       setReview({ selectionKey, token, quote: res.data.data });
+      setOfferCatalog({ baseKey, token, sales: res.data.data.sales, paymentGateway:res.data.data.paymentGateway });
     } catch (err) {
       setErrorMsg(err.message || 'Unable to review the order.');
     } finally {
       setReviewLoading(false);
     }
-  }, [session?.token, selectionKey, attemptKey]);
+  }, [session?.token, selectionKey, attemptKey, baseKey, choicesReady]);
 
   useEffect(() => {
-    if (!session?.token || selectionKey === '[]') {
+    if (!session?.token || !choicesReady || baseKey === '[]') {
       lastAutoReview.current = null;
       return;
     }
@@ -97,7 +136,7 @@ export default function CheckoutPage() {
     if (previous?.token === session.token && previous.selection === selectionKey) return;
     lastAutoReview.current = { token: session.token, selection: selectionKey };
     handleReviewOrder();
-  }, [ready, session?.token, selectionKey, confirmation, placingOrder, reviewLoading, handleReviewOrder]);
+  }, [ready, session?.token, baseKey, choicesReady, selectionKey, confirmation, placingOrder, reviewLoading, handleReviewOrder]);
 
   useEffect(() => {
     if (confirmation) document.getElementById('checkout-confirmation-title')?.focus();
@@ -126,7 +165,14 @@ export default function CheckoutPage() {
 
   async function checkTestPayment(payment) {
     const result = await paymentRequest({ action: 'check', orderId: payment.orderId });
-    if (result.status !== 'confirmed') return result.status;
+    if (result.status === 'expired') {
+      localStorage.removeItem(pendingPaymentKey);
+      setPendingPayment(null);
+      setReview(null);
+      lastAutoReview.current=null;
+      setPaymentMessage('The unpaid stock hold expired. Review your order again to reserve available fish.');
+    }
+    if (result.status !== 'confirmed') return result;
 
     const booking = result.booking;
     const accepted = {
@@ -148,51 +194,56 @@ export default function CheckoutPage() {
     setPendingPayment(null);
     setReview(null);
     setConfirmation(receipt);
-    return 'confirmed';
+    return {status:'confirmed'};
   }
 
-  async function handleTestPayment(checkOnly = false) {
+  async function handleTestPayment(mode='start') {
     if (!session?.token || session.customer?.isDemo || placing.current) return;
-    if (checkOnly ? !pendingPayment : !activeReview?.quote.paymentGateway.webTestEnabled) return;
-    placing.current = true;
+    if (mode==='start' ? tender!== 'ONLINE' || !activeReview?.quote.paymentGateway.webTestEnabled : !pendingPayment) return;
+    placing.current=true;
     setPlacingOrder(true);
     setErrorMsg(null);
     setPaymentMessage(null);
     try {
-      let payment = pendingPayment;
-      if (checkOnly) {
-        const status = await checkTestPayment(payment);
-        if (status === 'pending') setPaymentMessage('Payment is still processing. Check its status again before paying.');
-        if (status === 'unpaid') setPaymentMessage('No successful test payment yet. You can retry the same order from checkout.');
+      let payment=pendingPayment,order=null;
+      if(mode==='start'){
+        order=await paymentRequest({action:'start',items:selection,salesSelection,quoteKey:activeReview.quote.webQuoteKey});
+        if(payment?.orderId!==order.orderId)payment={orderId:order.orderId,cartSnapshot:order.resumeOnly?null:JSON.stringify(localCart),
+          expiresAt:order.expiresAt,resumeOnly:Boolean(order.resumeOnly),...(!order.resumeOnly?{baseKey,salesSelection}:{})};
+        setPendingPayment(payment);
+        localStorage.setItem(pendingPaymentKey,JSON.stringify(payment));
+      }
+      const before=await checkTestPayment(payment);
+      if(['confirmed','expired'].includes(before.status))return;
+      if(before.status==='pending'){
+        setPaymentMessage('Payment is still processing. Check its status again before paying.');
         return;
       }
-
-      const order = await paymentRequest({ action: 'start', items: selection, quoteKey: activeReview.quote.webQuoteKey });
-      if (payment?.orderId !== order.orderId) {
-        payment = { orderId: order.orderId, cartSnapshot: order.resumeOnly ? null : JSON.stringify(localCart) };
-      }
-      setPendingPayment(payment);
-      localStorage.setItem(pendingPaymentKey, JSON.stringify(payment));
-      const before = await checkTestPayment(payment);
-      if (before === 'confirmed') return;
-      if (before !== 'unpaid' || order.resumeOnly) {
-        setPaymentMessage(before === 'pending'
-          ? 'Payment is processing. Check its status before paying again.'
-          : 'An earlier test order is still open. Return to its original cart before paying; check its status if you already paid.');
+      const canResume=payment?.baseKey===baseKey && payment?.cartSnapshot===JSON.stringify(localCart) &&
+        JSON.stringify(payment.salesSelection)===JSON.stringify(salesSelection) && !payment.resumeOnly;
+      if(before.status!=='unpaid'||order?.resumeOnly||((mode==='resume'||mode==='start')&&!canResume)){
+        setPaymentMessage('An earlier test order is still open. Return to its original cart before paying; check its status if you already paid.');
         return;
       }
-
-      await openTestPayment(order);
-      const status = await checkTestPayment(payment);
-      if (status === 'pending') setPaymentMessage('Payment is processing. Check its status before retrying.');
-      if (status === 'unpaid') setPaymentMessage('No successful test payment was recorded. Your cart and wallet have not changed.');
-    } catch (err) {
-      if (err.code === 'CHECKOUT_CHANGED' || err.code === 'NO_PAYMENT_REQUIRED') setReview(null);
-      setErrorMsg(err.message || 'Could not complete test payment.');
-    } finally {
-      placing.current = false;
-      setPlacingOrder(false);
-    }
+      if(mode==='check'){
+        setPaymentMessage('No successful test payment yet. Resume only the original order while its stock hold is active.');
+        return;
+      }
+      const retry=before.retryOrder||order;
+      if(!retry){setPaymentMessage('This earlier order cannot be reopened safely. Check payment status or contact the store.');return;}
+      if(retry.expiresAt&&Date.parse(retry.expiresAt)<=Date.now()){
+        setPaymentMessage('The stock hold is ending. Check the payment status before proceeding.');return;
+      }
+      await openTestPayment(retry);
+      const after=await checkTestPayment(payment);
+      if(after.status==='pending')setPaymentMessage('Payment is processing. Check its status before retrying.');
+      if(after.status==='unpaid')setPaymentMessage('No successful test payment was recorded. Your cart and wallet have not changed.');
+    }catch(err){
+      if(['CHECKOUT_CHANGED','NO_PAYMENT_REQUIRED','PAYMENT_HOLD_EXPIRED'].includes(err.code)){
+        setReview(null);lastAutoReview.current=null;
+      }
+      setErrorMsg(err.message||'Could not complete test payment.');
+    }finally{placing.current=false;setPlacingOrder(false);}
   }
 
   const handlePlaceBooking = async () => {
@@ -204,23 +255,24 @@ export default function CheckoutPage() {
     placing.current = true;
     setPlacingOrder(true);
     setErrorMsg(null);
+    setPaymentMessage(null);
     try {
       const cartSnapshot = JSON.stringify(localCart);
       const { quote } = activeReview;
       const pendingAttempt = JSON.parse(localStorage.getItem(attemptKey) || 'null');
-      const attemptId = pendingAttempt?.selection === selectionKey ? pendingAttempt.id : crypto.randomUUID();
-      const { isDemo, webQuoteKey, items, summary, inventory, paymentGateway, canProceedToBooking } = quote;
-      localStorage.setItem(attemptKey, JSON.stringify({ id: attemptId, selection: selectionKey, quote: {
-        isDemo, webQuoteKey, items, summary, inventory, paymentGateway, canProceedToBooking,
+      const attemptId = matchesPending(pendingAttempt, selectionKey, baseKey, salesSelection, tender) ? pendingAttempt.id : crypto.randomUUID();
+      const { isDemo, webQuoteKey, items, summary, inventory, paymentGateway, canProceedToBooking, sales } = quote;
+      localStorage.setItem(attemptKey, JSON.stringify({ id: attemptId, baseKey, salesSelection, tender, selection: selectionKey, quote: {
+        isDemo, webQuoteKey, items, summary, inventory, paymentGateway, canProceedToBooking, sales, tender,
       } }));
 
       const bookRes = await customerFetch('/api/v1/customer/bookings', {
         method: 'POST',
-        body: JSON.stringify({ webCheckout: { attemptId, items: selection, quoteKey: webQuoteKey } }),
+        body: JSON.stringify({ webCheckout: { attemptId, items: selection, quoteKey: webQuoteKey, salesSelection, ...(tender===PICKUP_TENDER?{tender}:{}) } }),
       });
       if (!bookRes.ok || !bookRes.data?.success) {
         const code = bookRes.data?.error?.code;
-        if (['CHECKOUT_CHANGED', 'INSUFFICIENT_INVENTORY', 'FISH_UNAVAILABLE', 'PAYMENT_REQUIRED', 'PAYMENT_GATEWAY_NOT_CONFIGURED'].includes(code)) {
+        if (bookRes.status === 409 || ['CHECKOUT_CHANGED', 'INSUFFICIENT_INVENTORY', 'FISH_UNAVAILABLE', 'PAYMENT_REQUIRED', 'PAYMENT_GATEWAY_NOT_CONFIGURED'].includes(code)) {
           if (JSON.parse(localStorage.getItem(attemptKey) || 'null')?.id === attemptId) localStorage.removeItem(attemptKey);
           setReview(null);
         }
@@ -246,6 +298,20 @@ export default function CheckoutPage() {
     }
   };
 
+  const currentSales = offerCatalog?.baseKey === baseKey && offerCatalog?.token === session?.token ? offerCatalog.sales : null;
+  const showChoices = choicesReady && session?.token;
+  const changingSale = placingOrder || reviewLoading || Boolean(pendingPayment);
+  function updateChoices(value) {
+    if (changingSale) return;
+    setErrorMsg(null);
+    setChoiceState({context:choiceContext,value,tender});
+  }
+  function updateTender(value) {
+    if(changingSale||!showChoices||!['ONLINE',PICKUP_TENDER].includes(value))return;
+    setErrorMsg(null);
+    setPaymentMessage(null);
+    setChoiceState({context:choiceContext,value:salesSelection,tender:value});
+  }
   const subtotal = localCart.reduce((sum, item) => sum + (Number(item.unitPrice) || 0) * Number(item.weightKg), 0);
 
   return (
@@ -257,7 +323,9 @@ export default function CheckoutPage() {
 
       {pendingPayment && session?.token && !confirmation && (
         <div className={styles.panel}>
-          <button type="button" className="pf-tab-btn" disabled={placingOrder} onClick={() => handleTestPayment(true)}>Check test payment status</button>
+          <button type="button" className="pf-tab-btn" disabled={placingOrder} onClick={() => handleTestPayment('check')}>Check test payment status</button>
+          {pendingPayment.baseKey===baseKey && !pendingPayment.resumeOnly && <button type="button" className="pf-btn-book" disabled={placingOrder} onClick={()=>handleTestPayment('resume')}>Resume test payment</button>}
+          {pendingPayment.expiresAt && <p>Fish are held until {new Date(pendingPayment.expiresAt).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'})} IST. A late captured payment needs store review.</p>}
         </div>
       )}
       {paymentMessage && <p role="status">{paymentMessage}</p>}
@@ -268,11 +336,12 @@ export default function CheckoutPage() {
         <section className={styles.panel}><h2>Your cart is empty</h2><Link href="/fish">Browse fish</Link></section>
       ) : (
         <div className={styles.grid}>
+          <div className={styles.orderColumn}>
           <section className={styles.panel} aria-label="Order">
             {session?.token && activeReview && !reviewLoading ? (
               <OrderReview quote={activeReview.quote} placing={placingOrder}
                 onConfirm={handlePlaceBooking} onEdit={editCart} onTestPay={() => handleTestPayment()}
-                confirmBlocked={Boolean(pendingPayment)} />
+                tender={tender} onTender={updateTender} confirmBlocked={Boolean(pendingPayment)} />
             ) : (
               <>
                 <h2>Your items</h2>
@@ -287,16 +356,27 @@ export default function CheckoutPage() {
                   ) : reviewLoading ? <p role="status">Checking prices and available credit...</p> : (
                     <button type="button" className="pf-btn-book" onClick={handleReviewOrder}>Review order</button>
                   )}
+                  {showChoices && !changingSale && !pendingPayment && offerCatalog?.baseKey===baseKey && offerCatalog?.token===session?.token &&
+                    (tender===PICKUP_TENDER || offerCatalog.paymentGateway?.payAtPickupAvailable) &&
+                    <button type="button" className="pf-tab-btn" onClick={()=>updateTender(tender===PICKUP_TENDER?'ONLINE':PICKUP_TENDER)}>
+                      {tender===PICKUP_TENDER?'Switch to online payment':'Pay at pickup instead'}
+                    </button>}
                 </div>
               </>
             )}
           </section>
+          <CheckoutOffers sales={currentSales} pricing={activeReview?.quote.sales?.pricing}
+            signedIn={Boolean(session?.token)} reviewed={Boolean(activeReview)} loading={reviewLoading}
+            selected={salesSelection.recommendedFishId} disabled={!showChoices||changingSale}
+            onSelect={id=>updateChoices({...salesSelection,recommendedFishId:id})}/>
+          </div>
 
-          <aside className={styles.panel} aria-label="Pickup information">
+          <aside className={styles.pickupPanel + ' ' + styles.panel} aria-label="Pickup information">
             <h2>Store pickup</h2>
             <p><strong>{storeLocation.name || 'PondFish'}</strong><br />Boduppal, Hyderabad</p>
             <Link href="/contact">Store address and directions</Link>
-            <p>See your pickup deadline and collection details after booking.</p>
+            {showChoices ? <SalesChoices key={choiceContext} sales={currentSales} selection={salesSelection} disabled={changingSale}
+              onChange={updateChoices} /> : <p>See your pickup deadline and collection details after booking.</p>}
           </aside>
         </div>
       )}

@@ -20,6 +20,50 @@ const jwt = require('jsonwebtoken');
 const http = require('http');
 const { WebSocket } = require('ws');
 
+// Keep the real WS server, JWT checks, worker engine, and message handlers.
+// Only their asynchronous PostgreSQL lookup gets a source-only fixture. Install
+// it before importing any app module (worker/auth imports can capture db/pool).
+const workerStores = new Map([
+  ['worker_a', 'store_a'],
+  ['worker_b', 'store_b'],
+  ['worker_nostore', null],
+  ['worker_revokable', 'main_store'],
+]);
+const workerLookups = [];
+const unexpectedDbCalls = [];
+const syntheticDb = {
+  async query(sql, args = []) {
+    const normalized = sql.trim().replace(/\s+/g, ' ');
+    if (normalized === 'SELECT store_id, is_active FROM workers WHERE id = $1' &&
+        args.length === 1 && workerStores.has(args[0])) {
+      workerLookups.push(args[0]);
+      return { rows: [{ store_id: workerStores.get(args[0]), is_active: true }], rowCount: 1 };
+    }
+    // If imported geofence configuration is initialized, use only explicit
+    // fixture settings. The WS suite doesn't depend on real GPS coordinates.
+    if (normalized === "SELECT key, value FROM settings WHERE key IN ('store_destination', 'store_info');" &&
+        args.length === 0) {
+      return { rows: [{ key: 'store_info', value: { name: 'Realtime fixture store', address: 'Synthetic test only' } }], rowCount: 1 };
+    }
+    unexpectedDbCalls.push(normalized);
+    throw new Error('Unexpected database operation in realtime fixture');
+  },
+  async connect() {
+    unexpectedDbCalls.push('connect');
+    throw new Error('Unexpected database transaction in realtime fixture');
+  },
+};
+const poolPath = require.resolve('../../lib/db/pool');
+assert.strictEqual(require.cache[poolPath], undefined, 'Install fixture before importing database consumers');
+require.cache[poolPath] = {
+  id: poolPath, filename: poolPath, loaded: true,
+  exports: {
+    getPool: () => syntheticDb,
+    query: syntheticDb.query,
+    isDatabaseConnectionError: () => false,
+  },
+};
+
 // Configure test secrets
 const TEST_ADMIN_SECRET = 'pondfish-test-admin-secret-key-fixture-32chars';
 process.env.ADMIN_SECRET = TEST_ADMIN_SECRET;
@@ -894,4 +938,10 @@ test('Phase 3 Realtime & Transaction-Display Security Suite (Real WebSocket Inte
       else delete process.env.PONDFISH_STORE_ID;
     }
   });
+  // Errors in async syncWorkerAuthWithDb are deliberately swallowed by the
+  // product to avoid killing healthy sockets. Count fixture calls explicitly
+  // so neither an unexpected DB/audit query nor missing worker sync can pass.
+  assert.deepStrictEqual(unexpectedDbCalls, []);
+  assert.deepStrictEqual([...new Set(workerLookups)].sort(), [...workerStores.keys()].sort());
+
 });

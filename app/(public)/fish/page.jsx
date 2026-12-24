@@ -49,6 +49,7 @@ function FishCatalogueContent({ initialSearch, initialCategory }) {
   const [retry, setRetry] = useState(0);
   const selectedCategory = category ?? resolveCategory(initialCategory, categories);
   const searchTerm = search.trim();
+  const previousSearch = useRef(searchTerm);
   const hasFilters = Boolean(searchTerm || selectedCategory || availability);
 
   useEffect(() => {
@@ -71,6 +72,9 @@ function FishCatalogueContent({ initialSearch, initialCategory }) {
     setLoading(true);
     setError(false);
 
+    // Delay typed searches, not the initial catalogue, a retry, or a filter change.
+    const typingSearch = Boolean(searchTerm) && previousSearch.current !== searchTerm;
+    previousSearch.current = searchTerm;
     const timer = setTimeout(async () => {
       const params = new URLSearchParams();
       if (searchTerm) params.set('search', searchTerm);
@@ -88,7 +92,7 @@ function FishCatalogueContent({ initialSearch, initialCategory }) {
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
-    }, 250);
+    }, typingSearch ? 250 : 0);
 
     return () => {
       clearTimeout(timer);

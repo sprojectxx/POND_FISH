@@ -8,6 +8,39 @@ const assert = require('assert');
 const crypto = require('crypto');
 const paymentEngine = require('../../lib/engines/payment');
 const paymentRecoveryEngine = require('../../lib/engines/payment-recovery');
+const db = require('../../lib/db/pool');
+
+// Recovery deliberately writes two best-effort audit rows outside the supplied
+// transaction client. Intercept only that SQL boundary so the real audit
+// engine still serializes its payload, without falling through to PostgreSQL.
+const auditRows = [];
+const unexpectedPoolQueries = [];
+const actualPoolQuery = db.query;
+db.query = async (sql, params) => {
+  if (!/^\s*INSERT INTO audit_logs\s*\(/i.test(sql) || !Array.isArray(params) || params.length !== 6) {
+    unexpectedPoolQueries.push(String(sql));
+    throw new Error('Unexpected direct pool query in reconciliation fixture');
+  }
+  const [actorType, actorId, action, entityType, entityId, payload] = params;
+  const row = { actorType, actorId, action, entityType, entityId, payload: JSON.parse(payload) };
+  auditRows.push(row);
+  return { rows: [{ id: 'synthetic-audit-' + auditRows.length }], rowCount: 1 };
+};
+function assertQuarantinedPayment(sql, params, orderId, paymentId) {
+  assert.match(sql, /VALUES\s*\(\s*gen_random_uuid\(\),\s*NULL,\s*NULL,\s*\$1,\s*\$2,\s*\$3,\s*'RAZORPAY',\s*'REQUIRES_RECONCILIATION'/i);
+  assert.match(sql, /status\s*=\s*'REQUIRES_RECONCILIATION'/i);
+  assert.deepStrictEqual(params, [orderId, paymentId, 511.8]);
+}
+function assertQuarantineAudit(action, orderId, payload) {
+  assert.deepStrictEqual(auditRows.filter(row => row.entityId === orderId), [{
+    actorType: 'SYSTEM',
+    actorId: 'webhook-engine',
+    action,
+    entityType: 'PAYMENT',
+    entityId: orderId,
+    payload,
+  }]);
+}
 
 console.log('=== PURE IN-MEMORY WEBHOOK & RECOVERY UNIT TESTS ===\n');
 
@@ -234,6 +267,7 @@ setTimeout(async () => {
 // Test 12: Missing customer attribution is quarantined as REQUIRES_RECONCILIATION without booking
 setTimeout(async () => {
   let paymentInserted = false;
+  let bookingMutation = false;
 
   const mockClient = {
     query: async (sql, params) => {
@@ -241,7 +275,9 @@ setTimeout(async () => {
         return { rows: [{ id: 'claimed-event-uuid' }] };
       }
       if (sql.includes('FROM payments WHERE')) return { rows: [] };
+      if (/^\s*(INSERT INTO|UPDATE|DELETE FROM)\s+(bookings|booking_items|inventory|customer_cart_items)\b/i.test(sql)) bookingMutation = true;
       if (sql.includes('INSERT INTO payments')) {
+        assertQuarantinedPayment(sql, params, 'order_no_cust_003', 'pay_no_cust_003');
         paymentInserted = true;
         return { rows: [] };
       }
@@ -263,6 +299,10 @@ setTimeout(async () => {
   assert.strictEqual(outcome.status, 'REQUIRES_RECONCILIATION');
   assert.strictEqual(outcome.code, 'MISSING_CUSTOMER_ID');
   assert.strictEqual(paymentInserted, true);
+  assert.strictEqual(bookingMutation, false);
+  assertQuarantineAudit('PAYMENT_ORPHANED_MISSING_CUSTOMER', 'order_no_cust_003', {
+    orderId: 'order_no_cust_003', paymentId: 'pay_no_cust_003', amountPaise: 51180,
+  });
   console.log('[PASS] 12. Missing customer attribution quarantines payment without booking or charging');
   passed++;
 }, 115);
@@ -270,6 +310,7 @@ setTimeout(async () => {
 // Test 13: Mutable cart reconstruction refused when immutable checkout intent is absent
 setTimeout(async () => {
   let paymentStatus = null;
+  let unsafeMutableCartAccess = false;
 
   const mockClient = {
     query: async (sql, params) => {
@@ -281,7 +322,9 @@ setTimeout(async () => {
         // Table not found or no intent row
         return { rows: [] };
       }
+      if (/\bcustomer_cart_items\b/i.test(sql) || /^\s*(INSERT INTO|UPDATE|DELETE FROM)\s+(bookings|booking_items|inventory)\b/i.test(sql)) unsafeMutableCartAccess = true;
       if (sql.includes('INSERT INTO payments')) {
+        assertQuarantinedPayment(sql, params, 'order_intent_pending_004', 'pay_intent_pending_004');
         paymentStatus = 'REQUIRES_RECONCILIATION';
         return { rows: [] };
       }
@@ -302,6 +345,11 @@ setTimeout(async () => {
   assert.strictEqual(outcome.status, 'REQUIRES_RECONCILIATION');
   assert.strictEqual(outcome.reason, 'IMMUTABLE_CHECKOUT_INTENT_NOT_FOUND');
   assert.strictEqual(paymentStatus, 'REQUIRES_RECONCILIATION');
+  assert.strictEqual(unsafeMutableCartAccess, false);
+  assertQuarantineAudit('PAYMENT_PENDING_MANUAL_RECONCILIATION', 'order_intent_pending_004', {
+    orderId: 'order_intent_pending_004', paymentId: 'pay_intent_pending_004', amountPaise: 51180,
+    customerId: '00000000-0000-0000-0000-000000000001', reason: 'IMMUTABLE_CHECKOUT_INTENT_NOT_FOUND',
+  });
   console.log('[PASS] 13. Mutable cart reconstruction refused when immutable checkout intent is absent');
   passed++;
 }, 130);
@@ -353,6 +401,10 @@ setTimeout(async () => {
 
 // Final summary
 setTimeout(() => {
+  db.query = actualPoolQuery;
+  assert.deepStrictEqual(unexpectedPoolQueries, [], 'No unexpected direct DB reads or writes were swallowed');
+  assert.strictEqual(auditRows.length, 2, 'Both reconciliation cases recorded exactly one audit row');
+  assert.strictEqual(passed, 14, 'All 14 checks completed and passed');
   console.log(`\nResults: ${passed} / 14 pure in-memory unit tests passed successfully.`);
   process.exit(0);
 }, 180);

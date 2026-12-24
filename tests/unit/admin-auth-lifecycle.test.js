@@ -19,22 +19,13 @@ const {
 const rbacEngine = require('../../lib/engines/rbac');
 const adminRepository = require('../../lib/db/repositories/adminRepository');
 
-// Stub admin repository for pure, isolated unit testing without live DB dependency
-adminRepository.findAdminByEmail = async (email) => {
-  if (email && email.toLowerCase() === 'admin@pondfish.in') {
-    return {
-      id: 'admin-uuid-1',
-      name: 'Super Administrator',
-      email: 'admin@pondfish.in',
-      password_hash: '$2a$12$abcdef1234567890abcdef1234567890abcdef1234567890abcdef12',
-      is_super_admin: true,
-    };
-  }
-  return null;
-};
+const { mock } = require('node:test');
+const db = require('../../lib/db/pool');
+const auditEngine = require('../../lib/engines/audit');
 
 console.log('=== PONDFISH ADMIN AUTH & SESSION SECURITY VERIFICATION (EDGE RUNTIME SAFE) ===\n');
 
+delete process.env.DATABASE_URL;
 let passed = 0;
 const TEST_JWT_SECRET = 'pondfish-test-suite-secure-jwt-secret-key-2026';
 process.env.JWT_SECRET = TEST_JWT_SECRET;
@@ -111,12 +102,40 @@ async function runAllTests() {
       (err) => err.code === 'INVALID_INPUT' && err.status === 400
     );
 
-    await assert.rejects(
-      async () => {
-        await rbacEngine.loginAdmin({ email: 'nonexistent@pondfish.in', password: 'password123' });
-      },
-      (err) => err.code === 'INVALID_CREDENTIALS' && err.status === 401
-    );
+    // Keep the real rate-limit decision, mocking only its transaction and audit I/O.
+    const statements = [], audit = [];
+    let remainingSeconds = 0;
+    const client = { query: async (sql, args) => {
+      const kind = sql.includes('pg_advisory_xact_lock') ? 'lock' :
+        sql.includes(' AS remaining_seconds') ? 'read' :
+        sql.includes('INSERT INTO pondfish_auth.staff_login_limits') ? 'record' : 'unexpected';
+      assert.notEqual(kind, 'unexpected', 'Unmocked rate-limit statement');
+      statements.push({ kind, key: args[0] });
+      if (kind === 'record') assert.deepEqual(args.slice(1), [5, 300]);
+      return { rows: kind === 'read' && remainingSeconds ? [{ remaining_seconds: remainingSeconds }] : [] };
+    } };
+    const tx = mock.method(db, 'withTransaction', async work => work(client));
+    const lookup = mock.method(adminRepository, 'findAdminByEmail', async (email, executor) => {
+      assert.strictEqual(executor, client);
+      assert.strictEqual(email, 'nonexistent@pondfish.in');
+      return null;
+    });
+    const log = mock.method(auditEngine, 'recordAuditLog', async entry => { audit.push(entry.action); });
+    const attempt = () => rbacEngine.loginAdmin({ email: 'nonexistent@pondfish.in', password: 'password123' });
+    try {
+      await assert.rejects(attempt, { code: 'INVALID_CREDENTIALS', status: 401 });
+      assert.deepEqual(statements.map(s => s.kind), ['lock','read','record']);
+      assert.deepEqual(audit, ['ADMIN_LOGIN_FAILURE']);
+
+      remainingSeconds = 42;
+      await assert.rejects(attempt, { code: 'RATE_LIMIT_EXCEEDED', status: 429, remainingSeconds });
+      assert.deepEqual(statements.map(s => s.kind), ['lock','read','record','lock','read']);
+      assert.equal(new Set(statements.map(s => s.key)).size, 1);
+      assert.equal(lookup.mock.callCount(), 1, 'Locked attempts must not check credentials');
+      assert.equal(audit.length, 1, 'A lockout must not re-enter the credential-failure path');
+    } finally {
+      tx.mock.restore(); lookup.mock.restore(); log.mock.restore();
+    }
 
     passed++;
     console.log('  ✓ Invalid inputs and non-existent accounts rejected with appropriate error codes');
@@ -398,5 +417,5 @@ async function runAllTests() {
 
 runAllTests().catch((err) => {
   console.error('[FATAL ERROR IN LIFECYCLE TESTS]', err);
-  process.exit(1);
+  process.exitCode = 1;
 });

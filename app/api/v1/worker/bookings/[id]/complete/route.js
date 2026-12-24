@@ -30,10 +30,20 @@ export async function POST(request, { params }) {
       );
     }
 
+    const raw = await request.text();
+    let body = {};
+    if (raw.trim()) {
+      try { body = JSON.parse(raw); }
+      catch { return NextResponse.json({success:false,error:{code:'INVALID_PARAMETERS',message:'Invalid completion request.'}},{status:400}); }
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key=>key!=='collection')) {
+      return NextResponse.json({success:false,error:{code:'INVALID_PARAMETERS',message:'Invalid completion request.'}},{status:400});
+    }
     const result = await completeBookingOrder({
       bookingId,
       workerId: session.workerId,
       workerStoreId,
+      collection: body.collection,
     });
 
     return NextResponse.json(
@@ -46,7 +56,7 @@ export async function POST(request, { params }) {
       { status: 200 }
     );
   } catch (error) {
-    if (['CLAIM_REQUIRED', 'INVALID_BOOKING_STATUS'].includes(error.code)) {
+    if (['CLAIM_REQUIRED', 'INVALID_BOOKING_STATUS','PICKUP_COLLECTION_REQUIRED','PICKUP_COLLECTION_NOT_ALLOWED','PICKUP_BALANCE_MISMATCH','PICKUP_PAYMENT_INVALID'].includes(error.code)) {
       return NextResponse.json({ success: false, error: { code: error.code, message: error.message } },
         { status: error.status || 409 });
     }

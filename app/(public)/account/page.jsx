@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import CustomerAuthModal from '../components/CustomerAuthModal';
 import PlanWallet from './PlanWallet';
 import ProfileTransactions from './ProfileTransactions';
+import FreshStockPreference from './FreshStockPreference';
 import { BookingCard, isUpcomingPickup, sortBookings } from './BookingDetails';
 import {
   getCustomerSession,
@@ -432,9 +433,12 @@ function AccountPageContent() {
               )}
 
               {activeTab === 'profile' && (
+                <>
+                <FreshStockPreference key={session.token} token={session.token} demo={Boolean(session.customer?.isDemo)} />
                 <ProfileTransactions profile={profileData} mobileNumber={session.customer?.mobileNumber}
                   onSave={handleSaveProfile} saving={savingProfile} transactions={transactions}
                   demo={Boolean(session.customer?.isDemo)} />
+                </>
               )}
             </>
           )}

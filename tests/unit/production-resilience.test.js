@@ -15,12 +15,27 @@ const path = require('node:path');
 const fs = require('node:fs');
 const jwt = require('jsonwebtoken');
 
-if (!process.env.DATABASE_URL) {
-  process.env.DATABASE_URL = 'postgresql://mock:mock@localhost:5432/mock_db';
+// Never inherit a developer/CI database or cloud configuration in this standalone unit process.
+process.env.DATABASE_URL = 'postgresql://unit:unit@127.0.0.1:1/never_connect';
+process.env.JWT_SECRET = 'test-secret-32-chars-long-secure-key-2026';
+delete process.env.VERCEL;
+delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+delete process.env.DB_POOL_MAX;
+const unexpectedDbCalls = [];
+function unexpectedDb(operation) {
+  unexpectedDbCalls.push(operation);
+  assert.fail('Unexpected database I/O in isolated unit test: ' + operation);
 }
-if (!process.env.JWT_SECRET) {
-  process.env.JWT_SECRET = 'test-secret-32-chars-long-secure-key-2026';
-}
+// Exercise real pg Pool configuration/end behavior without opening a socket. Track
+// swallowed best-effort calls too: an unexpected access still fails the suite.
+const poolGuard = test.mock.method(require('pg').Pool.prototype, 'connect', () => unexpectedDb('connect'));
+const queryGuard = test.mock.method(require('pg').Pool.prototype, 'query', () => unexpectedDb('query'));
+test.after(async () => {
+  try {
+    await pool.resetPool();
+    assert.deepEqual(unexpectedDbCalls, [], 'Every database access must be explicitly mocked');
+  } finally { queryGuard.mock.restore(); poolGuard.mock.restore(); }
+});
 
 function loadRoute(relPath) {
   const fullPath = path.resolve(__dirname, relPath);
@@ -162,7 +177,7 @@ test('Production Resilience: RBAC Session Registry Failure Isolation', async (t)
         dbErr.code = '53300';
         throw dbErr;
       }
-      return originalQuery.apply(pool, [text]);
+      return unexpectedDb('unmatched registry query');
     };
 
     try {
@@ -201,7 +216,7 @@ test('Production Resilience: RBAC Session Registry Failure Isolation', async (t)
           rows: [{ value: '{ corrupted json !! not valid }' }],
         };
       }
-      return originalQuery.apply(pool, [text]);
+      return unexpectedDb('unmatched registry query');
     };
 
     try {
@@ -238,7 +253,7 @@ test('Production Resilience: RBAC Session Registry Failure Isolation', async (t)
           rows: [{ value: JSON.stringify({ 'other-active-session': { expiresAt: Date.now() + 10000 } }) }],
         };
       }
-      return originalQuery.apply(pool, [text]);
+      return unexpectedDb('unmatched registry query');
     };
 
     try {
@@ -276,7 +291,7 @@ test('Production Resilience: RBAC Session Registry Failure Isolation', async (t)
         dbErr.code = '53300';
         throw dbErr;
       }
-      return originalQuery.apply(pool, [text]);
+      return unexpectedDb('unmatched registry query');
     };
 
     try {
@@ -321,7 +336,7 @@ test('Production Resilience: Additional Regression Tests', async (t) => {
       if (typeof text === 'string' && text.includes('FROM settings WHERE key = $1')) {
         return { rows: [] };
       }
-      return originalQuery.apply(pool, [text]);
+      return unexpectedDb('unmatched registry query');
     };
     try {
       const reg = await rbacEngine.loadSessionRegistry();
@@ -354,7 +369,7 @@ test('Production Resilience: Additional Regression Tests', async (t) => {
       if (typeof text === 'string' && text.includes('FROM settings WHERE key = $1')) {
         return { rows: [{ value: JSON.stringify({ 's-500': { expiresAt: Date.now() + 60000 } }) }] };
       }
-      return originalQuery.apply(pool, [text]);
+      return unexpectedDb('unmatched registry query');
     };
     try {
       const token = jwt.sign({ adminId: 'adm-1', email: 'adm@pf.in', role: 'ADMIN', sessionId: 's-500' }, process.env.JWT_SECRET, { expiresIn: '1h' });
@@ -437,7 +452,7 @@ test('Production Resilience: Worker Engine Regression & Cache Isolation', async 
           }]
         };
       }
-      return origQuery.apply(pool, [text, params]);
+      return unexpectedDb('unmatched worker registry query');
     };
 
     try {
@@ -574,6 +589,25 @@ test('Production Resilience: Worker Engine Regression & Cache Isolation', async 
   });
 
   await t.test('updateWorkerByAdmin returns updated worker object and handles store reassignment', async () => {
+    const origTx = pool.withTransaction;
+    const farFuture = Date.now() + 60000;
+    let savedRegistry;
+    const registrySql = [];
+    pool.withTransaction = async fn => fn({query: async (sql, args) => {
+      assert.equal(args[0], 'worker_active_sessions');
+      if (sql.includes('INSERT INTO settings')) { registrySql.push('ensure'); return { rows: [] }; }
+      if (sql.includes('FOR UPDATE')) {
+        registrySql.push('lock');
+        return {rows:[{value:JSON.stringify({
+          removed: {workerId:'w-1', expiresAt:farFuture},
+          retained: {workerId:'w-2', expiresAt:farFuture}
+        })}]};
+      }
+      if (sql.includes('UPDATE settings')) {
+        registrySql.push('save'); savedRegistry = JSON.parse(args[1]); return { rows: [] };
+      }
+      return unexpectedDb('unmatched worker reassignment query');
+    }});
     const origFind = workerRepo.findWorkerById;
     const origUpdate = workerRepo.updateWorker;
     const origAuditLog = auditEngine.recordAuditLog;
@@ -609,9 +643,13 @@ test('Production Resilience: Worker Engine Regression & Cache Isolation', async 
       assert.strictEqual(result.id, 'w-1');
       assert.strictEqual(result.store_id, 'store-beta');
       assert.strictEqual(updatedParams.store_id, 'store-beta');
+      assert.deepEqual(registrySql, ['ensure','lock','save']);
+      assert.deepEqual(savedRegistry, { retained: {workerId:'w-2', expiresAt:farFuture} },
+        'Reassigning a worker must revoke their persisted sessions without removing another worker');
       // Ensure it returned the worker object, not a session registry
       assert.strictEqual(result['sess-1'], undefined);
     } finally {
+      pool.withTransaction = origTx;
       workerRepo.findWorkerById = origFind;
       workerRepo.updateWorker = origUpdate;
       auditEngine.recordAuditLog = origAuditLog;
@@ -729,6 +767,27 @@ test('Production Resilience: Connection Pool Lifecycle, Metrics & Query Serializ
     } finally {
       db.connect = connect;
     }
+  });
+
+  await t.test('reset waits for drain, clears the cached pool, and does not reuse an ended instance', async () => {
+    const first = getPool();
+    const end = first.end.bind(first);
+    let releaseDrain;
+    const drain = new Promise(resolve => { releaseDrain = resolve; });
+    const delayed = test.mock.method(first, 'end', async () => { await drain; await end(); });
+    let resetDone = false;
+    const pending = resetPool().then(() => { resetDone = true; });
+    try {
+      assert.equal(delayed.mock.callCount(), 1);
+      await Promise.resolve();
+      assert.equal(resetDone, false, 'Pool must finish draining before reset resolves');
+    } finally {
+      releaseDrain();
+      await pending;
+      delayed.mock.restore();
+    }
+    assert.equal(getPoolMetrics().status, 'CLOSED');
+    assert.notStrictEqual(getPool(), first, 'A later call must start a fresh pool');
   });
 
   await t.test('Serverless pool configuration activates max: 1 and idleTimeout: 1000ms when VERCEL environment is present', async () => {

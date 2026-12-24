@@ -1,6 +1,7 @@
-const { describe, it } = require('node:test');
+const { describe, it, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const geofenceEngine = require('../../lib/engines/geofence');
+const pool = require('../../lib/db/pool');
 
 describe('Geofence & Distance Calculation Engine', () => {
   // Coordinates for reference:
@@ -35,6 +36,28 @@ describe('Geofence & Distance Calculation Engine', () => {
       false,
       'Point 8km away should not be inside 500m radius'
     );
+  });
+
+  it('initializes store settings with a single background configuration refresh', async () => {
+    const destination = { latitude: 17.3616, longitude: 78.4747, geofenceRadiusMeters: 250, postArrivalTrackingMinutes: 120 };
+    const query = mock.method(pool, 'query', async sql => {
+      assert.match(sql, /SELECT key, value FROM settings WHERE key IN \('store_destination', 'store_info'\)/);
+      return { rows: [{ key: 'store_destination', value: JSON.stringify(destination) }] };
+    });
+    try {
+      geofenceEngine.getStoreConfig();
+      // The startup query resolves asynchronously; allow its cache update to complete.
+      await Promise.resolve();
+      const config = geofenceEngine.getStoreConfig();
+      assert.strictEqual(query.mock.callCount(), 1);
+      assert.strictEqual(config.latitude, destination.latitude);
+      assert.strictEqual(config.longitude, destination.longitude);
+      assert.strictEqual(config.geofenceRadiusMeters, 250);
+      assert.strictEqual(config.postArrivalTrackingMinutes, 60);
+      assert.strictEqual(config.isConfigured, true);
+    } finally {
+      query.mock.restore();
+    }
   });
 
   it('enforces post-arrival tracking window constraints (30-60 min range)', () => {

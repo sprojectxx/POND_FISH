@@ -36,6 +36,7 @@ const path = require('path');
 const fs = require('fs');
 const jwt = require('jsonwebtoken');
 const pg = require('pg');
+const { createHmac } = require('node:crypto');
 
 // Helper to load Next.js route in CommonJS test context
 function loadRoute(relPath) {
@@ -212,6 +213,11 @@ function createAcidTransactionHarness(customConfig = {}) {
     }
 
     const state = inTransaction ? uncommittedState : committedState;
+
+    // These original transaction tests represent checkout intents issued before stock-holds support.
+    if (cleaned === "SELECT to_regclass('public.checkout_stock_holds') IS NOT NULL AS supported") {
+      return { rows: [{ supported: false }] };
+    }
 
     // 1. Settings queries
     if (sql.includes('FROM settings') && sql.includes('blocked_customer_ids')) {
@@ -579,15 +585,63 @@ test('Transaction Integrity and Failure-Injection Audit Suite', async (suite) =>
   const customerId = 'c0000000-0000-4000-8000-000000000001';
   const token = generateCustomerToken(customerId);
 
+  // Request-body WEBHOOK_VERIFIED is not server-verified payment evidence.
+  // Exercise the real HMAC and order identity/currency/amount checks without a real provider.
+  const secret = 'fixture-only-hmac-secret-never-used-by-provider';
+  const prior = Object.fromEntries(['RAZORPAY_KEY_ID','RAZORPAY_KEY_SECRET'].map(key => [key,process.env[key]]));
+  process.env.RAZORPAY_KEY_ID = 'rzp_test_fixture_only';
+  process.env.RAZORPAY_KEY_SECRET = secret;
+  suite.after(() => {
+    for (const [key,value] of Object.entries(prior)) {
+      if (value===undefined) delete process.env[key]; else process.env[key]=value;
+    }
+  });
+  const signature = createHmac('sha256',secret).update('order_tx_123|pay_tx_123').digest('hex');
+  let fixtureOrder = {id:'order_tx_123',currency:'INR',amount:51180};
+  let providerReads=0;
+  suite.mock.method(globalThis,'fetch',async (url,options) => {
+    assert.strictEqual(url,'https://api.razorpay.com/v1/orders/order_tx_123','Only the synthetic order lookup is allowed');
+    assert.strictEqual(options.headers.Authorization,'Basic '+Buffer.from('rzp_test_fixture_only:'+secret).toString('base64'));
+    providerReads++;
+    return {ok:true,json:async()=>({...fixtureOrder})};
+  });
+  // PostgreSQL uses only the ACID mock client; reject any unexpected socket.
+  suite.mock.method(require('node:net').Socket.prototype,'connect',()=>{throw new Error('Unexpected real network connection in booking transaction fixture');});
   const paymentVerification = {
-    source: 'WEBHOOK',
     orderId: 'order_tx_123',
     razorpayOrderId: 'order_tx_123',
     paymentId: 'pay_tx_123',
     razorpayPaymentId: 'pay_tx_123',
-    signature: 'WEBHOOK_VERIFIED',
-    razorpaySignature: 'WEBHOOK_VERIFIED',
+    signature,
+    razorpaySignature: signature,
   };
+
+  await suite.test('Forged webhook marker or mismatched paid total rejects before opening a transaction',async()=>{
+    const harness=createAcidTransactionHarness({paidOrder:true});
+    await harness.withPg(async ctx=>{
+      const before=providerReads;
+      const forged=await customerBookingsRoute.POST(createCustomerPostRequest(token,{
+        paymentVerification:{...paymentVerification,source:'WEBHOOK',signature:'WEBHOOK_VERIFIED',razorpaySignature:'WEBHOOK_VERIFIED'},
+      }));
+      assert.strictEqual(forged.status,400);
+      assert.strictEqual(forged.body.error.code,'PAYMENT_VERIFICATION_FAILED');
+      assert.strictEqual(providerReads,before,'Invalid signature never reaches provider');
+      try {
+        fixtureOrder={...fixtureOrder,amount:51179};
+        const wrongTotal=await customerBookingsRoute.POST(createCustomerPostRequest(token,{paymentVerification}));
+        assert.strictEqual(wrongTotal.status,400);
+        assert.strictEqual(wrongTotal.body.error.code,'PAYMENT_AMOUNT_MISMATCH');
+        assert.strictEqual(providerReads,before+1,'Valid signature triggers authoritative amount lookup');
+      } finally {fixtureOrder={id:'order_tx_123',currency:'INR',amount:51180};}
+      const state=ctx.getCommittedState();
+      assert.strictEqual(ctx.getPoolConnectCount(),0);
+      assert.strictEqual(state.bookings.length,0);
+      assert.strictEqual(state.payments.length,0);
+      assert.strictEqual(state.bookingItems.length,0);
+      assert.strictEqual(state.ledger.length,0);
+      assert.strictEqual(state.inventory['f0000000-0000-4000-8000-000000000001'].available,100);
+    });
+  });
 
   // --------------------------------------------------------------------------
   // POINT 1: Invalid or unauthorized store ID aborts with zero mutations & released client

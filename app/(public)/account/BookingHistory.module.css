@@ -5,6 +5,14 @@
 .description { min-width: 0; overflow-wrap: anywhere; }
 .description h3 { margin: 3px 0; font-size: .94rem; line-height: 1.35; }
 .description p, .expanded p { margin: 0; font-size: .82rem; line-height: 1.5; color: #475569; }
+.reorder { display: grid; justify-items: start; gap: .45rem; margin-top: .65rem; }
+.reorder p, .preference p { margin: .3rem 0; font-size: .86rem; color: #475569; }
+.detailsButton:disabled { opacity: .7; cursor: default; }
+.preference { margin: 0 0 1rem; padding: 1.15rem; background: #fff; border: 1px solid #dbe6f0; border-radius: 12px; }
+.preference h3 { margin: 0; font-size: 1rem; }
+.preference .detailsButton { margin-top: .4rem; }
+.free { color: #9a450b; }
+.cashDue, .description p.cashDue { color: #92400e; font-weight: 700; }
 .reference { color: #154883; font-size: .78rem; font-weight: 800; }
 .more { font-size: .78rem; font-weight: 700; color: #475569; white-space: nowrap; }
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 11px; }

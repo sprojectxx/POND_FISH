@@ -501,6 +501,13 @@ export default function AdminLayout({ children }) {
         </svg>
         <span>Staff Accounts</span>
       </Link>
+      <Link id="nav-admin-sales-controls" href="/admin/sales-controls" onClick={onLinkClick}
+        style={getNavLinkStyle(pathname === '/admin/sales-controls')}>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" style={{ flexShrink: 0 }}>
+          <path d="M4 6h7m4 0h5M4 12h2m4 0h10M4 18h10m4 0h2"/><circle cx="13" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>
+        </svg>
+        <span>Sales Controls</span>
+      </Link>
       <Link
         id="nav-admin-settings"
         href="/admin/settings"

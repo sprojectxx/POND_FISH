@@ -60,6 +60,22 @@ test('Admin Login & Multi-Portal Authentication Regression Suite', async (t) => 
   const origWithTransaction = pool.withTransaction;
   const origTouchAdminUpdated = adminRepository.touchAdminUpdated;
   const origEnv = { ...process.env };
+  let auditWrites;
+  let unexpectedQueries;
+  t.beforeEach(() => {
+    auditWrites = [];
+    unexpectedQueries = [];
+  });
+  const auditQuery = t.mock.method(pool, 'query', async (sql, params) => {
+    if (typeof sql !== 'string' || !sql.includes('INSERT INTO audit_logs')) {
+      unexpectedQueries.push('Unexpected database query');
+      assert.fail('Unexpected database query in admin login test');
+    }
+    auditWrites.push({actorType:params[0],actorId:params[1],action:params[2],entityType:params[3],
+      entityId:params[4],payload:JSON.parse(params[5])});
+    return {rows:[{id:'audit-fixture'}]};
+  });
+
 
   t.afterEach(() => {
     adminRepository.findAdminByEmail = origFindAdminByEmail;
@@ -67,6 +83,7 @@ test('Admin Login & Multi-Portal Authentication Regression Suite', async (t) => 
     adminRepository.touchAdminUpdated = origTouchAdminUpdated;
     pool.withTransaction = origWithTransaction;
     process.env = { ...origEnv };
+    assert.deepEqual(unexpectedQueries, []);
   });
 
   await t.test('1. Valid admin credentials produce expected token and session response', async () => {
@@ -111,6 +128,9 @@ test('Admin Login & Multi-Portal Authentication Regression Suite', async (t) => 
     assert.strictEqual(decoded.email, MOCK_ADMIN.email);
     assert.strictEqual(decoded.role, 'ADMIN');
     assert.strictEqual(decoded.sessionId, result.sessionId);
+    assert.deepEqual(auditWrites, [{actorType:'ADMIN',actorId:MOCK_ADMIN.id,action:'ADMIN_LOGIN_SUCCESS',
+      entityType:'ADMIN',entityId:MOCK_ADMIN.id,
+      payload:{sessionId:result.sessionId,ip:'127.0.0.1',userAgent:'TestBrowser'}}]);
   });
 
   await t.test('2. Invalid credentials return INVALID_CREDENTIALS (401), not HTTP 500', async () => {
@@ -133,6 +153,8 @@ test('Admin Login & Multi-Portal Authentication Regression Suite', async (t) => 
         return true;
       }
     );
+    assert.deepEqual(auditWrites, [{actorType:'ADMIN',actorId:MOCK_ADMIN.id,action:'ADMIN_LOGIN_FAILURE',
+      entityType:'ADMIN',entityId:MOCK_ADMIN.id,payload:{reason:'PASSWORD_MISMATCH',ip:'unknown',userAgent:'unknown'}}]);
   });
 
   await t.test('3. Non-existent email returns INVALID_CREDENTIALS (401)', async () => {
@@ -154,6 +176,8 @@ test('Admin Login & Multi-Portal Authentication Regression Suite', async (t) => 
         return true;
       }
     );
+    assert.deepEqual(auditWrites, [{actorType:'SYSTEM',actorId:'system',action:'ADMIN_LOGIN_FAILURE',
+      entityType:'ADMIN',entityId:'unknown@pondfish.in',payload:{reason:'ACCOUNT_NOT_FOUND',ip:'unknown',userAgent:'unknown'}}]);
   });
 
   await t.test('4. Missing JWT_SECRET in production fails safely with MISSING_AUTH_CONFIG', async () => {

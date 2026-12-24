@@ -282,58 +282,34 @@
   border-bottom: 1px solid #e2e8f0;
 }
 
-/* Desktop Banner Layer */
-.pf-hero-bg-desktop {
-  display: none;
+/* The browser chooses one banner before downloading it. */
+.pf-hero-bg {
   position: absolute;
   inset: 0;
 }
-
-@media (min-width: 640px) {
-  .pf-hero-bg-desktop {
-    display: block;
-  }
-}
-
-.pf-hero-img-desktop {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 68% bottom;
-}
-
-.pf-hero-gradient-desktop {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 68%;
-  background: linear-gradient(to right, #f7fcff 0%, #f7fcff 45%, rgba(247, 252, 255, 0.90) 60%, rgba(247, 252, 255, 0) 100%);
-}
-
-/* Mobile Banner Layer */
-.pf-hero-bg-mobile {
+.pf-hero-bg picture, .pf-hero-img {
   display: block;
-  position: absolute;
-  inset: 0;
-}
-
-@media (min-width: 640px) {
-  .pf-hero-bg-mobile {
-    display: none;
-  }
-}
-
-.pf-hero-img-mobile {
   width: 100%;
   height: 100%;
+}
+.pf-hero-img {
   object-fit: cover;
   object-position: center;
 }
-
-.pf-hero-gradient-mobile {
+.pf-hero-gradient {
   position: absolute;
   inset: 0 0 auto 0;
   height: 61%;
   background: linear-gradient(to bottom, #f7fcff 0%, rgba(247, 252, 255, 0.92) 75%, transparent 100%);
+}
+@media (min-width: 640px) {
+  .pf-hero-img { object-position: 68% bottom; }
+  .pf-hero-gradient {
+    inset: 0 auto 0 0;
+    width: 68%;
+    height: auto;
+    background: linear-gradient(to right, #f7fcff 0%, #f7fcff 45%, rgba(247, 252, 255, 0.90) 60%, rgba(247, 252, 255, 0) 100%);
+  }
 }
 
 /* Content Container */

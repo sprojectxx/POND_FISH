@@ -131,6 +131,8 @@ function createCustomerPostRequest(token, body) {
 }
 
 test('Customer Booking API: Store ID Validation and Fail-Closed Security', async (t) => {
+  t.mock.method(globalThis,'fetch',()=>{throw new Error('Unexpected real provider request in store fixture');});
+  t.mock.method(require('node:net').Socket.prototype,'connect',()=>{throw new Error('Unexpected real network connection in store fixture');});
   const customerBookingsRoute = loadRoute('../../app/api/v1/customer/bookings/route.js');
   const customerId = 'c0000000-0000-4000-8000-000000000001';
   const token = generateCustomerToken(customerId);
@@ -158,6 +160,7 @@ test('Customer Booking API: Store ID Validation and Fail-Closed Security', async
       configuredStoreId = 'store_authority_main',
       throwOnSettings = false,
       missingSettings = false,
+      failOnCapability = false,
       onMutation = () => {},
     } = options;
 
@@ -166,6 +169,15 @@ test('Customer Booking API: Store ID Validation and Fail-Closed Security', async
       const isMutation = /^\s*(INSERT\s+INTO|UPDATE\s+|DELETE\s+FROM)/i.test(cleaned);
       if (isMutation) {
         onMutation(sql, params);
+      }
+
+      // Original store/weight/retry scenarios exercise a legacy schema without website sales controls.
+      if (cleaned === "SELECT to_regclass('sales_controls') IS NOT NULL AS ready") {
+        if (failOnCapability) throw new Error('Connection lost during capability lookup');
+        return { rows: [{ready:false}] };
+      }
+      if (cleaned === "SELECT to_regclass('public.checkout_stock_holds') IS NOT NULL AS supported") {
+        return { rows: [{supported:false}] };
       }
 
       if (sql.includes('FROM settings') && sql.includes('blocked_customer_ids')) {
@@ -605,6 +617,37 @@ test('Customer Booking API: Store ID Validation and Fail-Closed Security', async
     });
   });
 
+  await t.test('Unmigrated or unreachable sales capability rejects new pickup choices without mutations',async()=>{
+    const previewRoute=loadRoute('../../app/api/v1/customer/bookings/preview/route.js');
+    const items=[{fishId:'f0000000-0000-4000-8000-000000000001',quantity:1}];
+    let mutations=0;
+    const preview=(fields={})=>previewRoute.POST(createCustomerPostRequest(token,{webItems:items,...fields}));
+    const book=(fields={})=>customerBookingsRoute.POST(createCustomerPostRequest(token,{
+      webCheckout:{attemptId:'50000000-0000-4000-8000-000000000123',items,...fields},
+    }));
+    const dispatcher=(options={})=>{
+      const standard=createStandardMockDispatcher({...options,onMutation:()=>{mutations++;}});
+      return (sql,params)=>sql.includes('FROM bookings')?{rows:[]}:standard(sql,params);
+    };
+    await withMockPgClient(dispatcher(),async()=>{
+      for(const fields of [{salesSelection:{pickup:{day:'2099-01-01',time:'09:30'}}},{tender:'PAY_AT_PICKUP'}]) {
+        for(const response of [await preview(fields),await book(fields)]) {
+          assert.strictEqual(response.status,503);
+          assert.strictEqual(response.body.error.code,'SALES_NOT_READY');
+        }
+      }
+      assert.strictEqual(mutations,0);
+    });
+    await withMockPgClient(dispatcher({failOnCapability:true}),async()=>{
+      for(const response of [await preview(),await book()]) {
+        assert.strictEqual(response.status,500);
+        assert.strictEqual(response.body.success,false);
+        assert.notStrictEqual(response.body.error.code,'SALES_NOT_READY','Unreachable database is not an unmigrated capability');
+      }
+      assert.strictEqual(mutations,0);
+    });
+  });
+
   await t.test('Website checkout enforces 10 kg per fish for previews and new bookings', async () => {
     const previewRoute = loadRoute('../../app/api/v1/customer/bookings/preview/route.js');
     const fishId = 'f0000000-0000-4000-8000-000000000001';
@@ -694,9 +737,21 @@ test('Customer Booking API: Store ID Validation and Fail-Closed Security', async
       assert.strictEqual(partialPreview.body.data.summary.basePayableAmount, 1);
       assert.strictEqual(partialPreview.body.data.canProceedToBooking, false);
 
+      const missingQuote=await customerBookingsRoute.POST(createCustomerPostRequest(token,selection));
+      assert.strictEqual(missingQuote.status,409,'A new website booking requires the reviewed quote key');
+      assert.strictEqual(missingQuote.body.error.code,'CHECKOUT_CHANGED');
+      assert.strictEqual(bookingInserts,0);
+
       for (const [credit, amount] of [[499, 1.02], [499.99, 0.01]]) {
         subscription.credit_balance = credit;
-        const result = await customerBookingsRoute.POST(createCustomerPostRequest(token, selection));
+        // Confirm the exact current quote, not an unreviewed request. The 402
+        // path must still reject even the smallest genuine unpaid shortfall.
+        const currentPreview=await previewRoute.POST(previewRequest());
+        assert.strictEqual(currentPreview.status,200);
+        assert.strictEqual(currentPreview.body.data.summary.finalPayableAmount,amount);
+        assert.strictEqual(currentPreview.body.data.canProceedToBooking,false);
+        const quotedSelection={webCheckout:{...selection.webCheckout,quoteKey:currentPreview.body.data.webQuoteKey}};
+        const result = await customerBookingsRoute.POST(createCustomerPostRequest(token, quotedSelection));
         assert.strictEqual(result.status, 402);
         assert.strictEqual(result.body.error.code, 'PAYMENT_REQUIRED');
         assert.strictEqual(result.body.error.amount, amount);
