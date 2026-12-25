@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import {useAdminInitialPage} from '@/lib/admin-initial-page';
 
 /**
  * ADMIN-05 — Fish Varieties & Stock Management
@@ -29,9 +30,10 @@ function getCdnImageUrl(url) {
 }
 
 export default function AdminFishPage() {
-  const [fishList, setFishList] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const initial=useAdminInitialPage('fish');
+  const [fishList, setFishList] = useState(()=>initial?.ok?initial.data.fish:[]);
+  const [categories, setCategories] = useState(()=>initial?.ok?initial.data.categories:[]);
+  const [loading, setLoading] = useState(!initial);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [freshnessFilter, setFreshnessFilter] = useState('ALL');
@@ -47,7 +49,7 @@ export default function AdminFishPage() {
   const [limit, setLimit] = useState(25);
   const [actionLoading, setActionLoading] = useState(false);
   const [togglingKey, setTogglingKey] = useState(null);
-  const [errorMsg, setErrorMsg] = useState(null);
+  const [errorMsg, setErrorMsg] = useState(()=>initial&&!initial.ok?initial.error:null);
   const [successMsg, setSuccessMsg] = useState(null);
 
   // View Mode: Default to 'grid' for the vibrant coastal storefront look
@@ -106,8 +108,8 @@ export default function AdminFishPage() {
   };
 
   useEffect(() => {
-    fetchData();
-  }, []);
+    if(!initial) fetchData();
+  }, [initial]);
 
   // Lock body scroll and handle Escape key when modals are open
   useEffect(() => {

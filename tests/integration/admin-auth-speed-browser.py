@@ -36,7 +36,7 @@ def run(browser, url, width, account_switch, pending_state=False):
     dash_path = "/api/v1/admin/dashboard"
     def is_summary(r):
         u = urlsplit(r.url)
-        return u.path == summary_path and parse_qs(u.query).get("summary") == ["1"]
+        return u.path == summary_path and parse_qs(u.query).get("summary") == ["1"] and parse_qs(u.query).get("bootstrap") == ["overview"]
     def is_dashboard(r):
         u = urlsplit(r.url)
         return u.path == dash_path and parse_qs(u.query).get("period") == ["today"]
@@ -46,24 +46,24 @@ def run(browser, url, width, account_switch, pending_state=False):
         p.locator("#admin-email").fill(email)
         p.locator("#admin-password").fill(PASSWORD)
         with p.expect_response(is_summary, timeout=60000) as profile:
-            with p.expect_response(is_dashboard, timeout=60000) as dashboard:
-                p.locator("#admin-signin-button").click()
-        assert profile.value.status == 200 and dashboard.value.status == 200
+            p.locator("#admin-signin-button").click()
+        assert profile.value.status == 200
         assert profile.value.json()["admin"]["email"] == email
         assert "securityFootprint" not in profile.value.json()["admin"]
-        assert dashboard.value.json()["data"]["inventory"]["total_fish"] == 3
+        initial=profile.value.json()["initialPage"]
+        assert initial["ok"] and initial["page"]=="overview" and initial["data"]["inventory"]["total_fish"] == 3
         expect(p.get_by_role("heading", name="Store overview")).to_be_visible()
-        return profile.value.request.timing["responseEnd"], dashboard.value.request.timing["responseEnd"]
+        return profile.value.request.timing["responseEnd"]
 
     try:
         assert ctx.request.get(url + dash_path).status == 401
         assert ctx.request.get(url + summary_path + "?summary=1").status == 401
         # Deliberately stale metadata must not hydrate before fresh cookie authorization.
         page.add_init_script("try { localStorage.setItem('pondfish_admin_user', JSON.stringify({name:'STALE FIXTURE ADMIN',email:'old@fixture.invalid'})); } catch {}")
-        first_auth_ms, first_dash_ms = perform_login(page, FIRST)
+        first_bootstrap_ms = perform_login(page, FIRST)
         page.wait_for_timeout(500)
-        assert [f for f in flights if f[0] == summary_path] == [(summary_path, "summary=1")], flights
-        assert [f for f in flights if f[0] == dash_path] == [(dash_path, "period=today")], flights
+        assert [f for f in flights if f[0] == summary_path] == [(summary_path, "summary=1&bootstrap=overview")], flights
+        assert not any(f[0] == dash_path for f in flights), flights
         assert not page.get_by_text("STALE FIXTURE ADMIN", exact=True).count()
         assert page.evaluate("!localStorage.getItem('pondfish_admin_user')")
         full = ctx.request.get(url + summary_path)
@@ -93,17 +93,16 @@ def run(browser, url, width, account_switch, pending_state=False):
 
         flights.clear()
         with page.expect_response(is_summary) as fresh:
-            with page.expect_response(is_dashboard):
-                page.reload()
+            page.reload()
         expect(page.get_by_role("heading", name="Store overview")).to_be_visible()
         page.wait_for_timeout(350)
-        assert [f for f in flights if f[0] == summary_path] == [(summary_path,"summary=1")], flights
-        assert [f for f in flights if f[0] == dash_path] == [(dash_path,"period=today")], flights
+        assert [f for f in flights if f[0] == summary_path] == [(summary_path,"summary=1&bootstrap=overview")], flights
+        assert not any(f[0] == dash_path for f in flights), flights
 
         if pending_state:
             # Delay the delivery of a real authorized summary response:
             # no loading card or protected children should mount beforehand.
-            pattern = re.compile(re.escape(url) + r"/api/v1/admin/auth/me\?summary=1$")
+            pattern = re.compile(re.escape(url) + r"/api/v1/admin/auth/me\?summary=1&bootstrap=overview$")
             pending_checks = []
             def hold_summary(intercept):
                 real = intercept.fetch()
@@ -160,7 +159,7 @@ def run(browser, url, width, account_switch, pending_state=False):
             assert ctx.request.get(url + dash_path).status == 401
             assert not page.get_by_role("heading", name="Store overview").count()
         assert not errors, errors
-        print(f"PASS {width}px one summary + one Overview GET per load, fresh reload, safe full profile, client drilldown/back; cross-tab={account_switch}. First auth {first_auth_ms:.0f}ms, Overview {first_dash_ms:.0f}ms; refresh {refresh.value.request.timing['responseEnd']:.0f}ms (local synthetic fixture).", flush=True)
+        print(f"PASS {width}px one combined authorization+Overview GET per load, fresh reload, safe full profile, client drilldown/back; cross-tab={account_switch}. First bootstrap {first_bootstrap_ms:.0f}ms; refresh {refresh.value.request.timing['responseEnd']:.0f}ms (local synthetic fixture).", flush=True)
     finally:
         ctx.close()
 

@@ -16,9 +16,9 @@ function route(auth=realAuth) {
   const calls=[];
   const runner={query:async()=>({rows:[{id:'fixture',name:'Test fish'}]})};
   const hooks={'admin-auth':auth,pool:{getPool:()=>{calls.push('pool');return runner;},withTransaction:async fn=>{calls.push('tx');return fn(runner);}},
-    booking:{resolveAuthoritativeBookingStore:async(db,...rest)=>{assert.equal(db,runner);assert.deepEqual(rest,[]);return 'configured-store';}},
-    'sales-controls':{...rules,readSalesPolicy:async(db,id)=>{assert.equal(id,'configured-store');return {controls:rules.defaults(),supported:true,scheduling:null};},
-      adminScheduling:async()=>({supported:true,configured:false,enabled:false,eligibleFishIds:[],hours:null}),
+    'store-context':{resolveAuthoritativeBookingStore:async(db,...rest)=>{assert.equal(db,runner);assert.deepEqual(rest,[]);return 'configured-store';}},
+    'sales-controls':{...rules,readAdminSalesControls:async(db)=>{assert.equal(db,runner);return {storeId:'configured-store',controls:rules.defaults(),
+      scheduling:{supported:true,configured:false,enabled:false,eligibleFishIds:[],hours:null},fish:(await db.query()).rows};},
       saveControls:async(db,id,controls,actor)=>{assert.equal(db,runner);calls.push({id,controls,actor});return {controls:{...controls,version:1},scheduling:{supported:true,configured:Boolean(actor.scheduling),enabled:actor.scheduling?.enabled??false,eligibleFishIds:actor.scheduling?.eligibleFishIds??[],hours:null}};}}};
   const exp={};
   const invoke=new vm.Script('(function(exports,require){'+compiled+'\n})',{filename:path}).runInThisContext();

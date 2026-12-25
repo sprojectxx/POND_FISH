@@ -10,6 +10,7 @@
 import RefreshIcon from '@/components/ui/RefreshIcon';
 import Link from 'next/link';
 import { createAdminReadFlight } from '@/lib/admin-read-flight';
+import {useAdminInitialPage} from '@/lib/admin-initial-page';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { AdminPageHeader } from '@/components/ui';
 import { SalesPulse, StockWatch } from './DashboardAnalytics';
@@ -101,15 +102,17 @@ function UpcomingPickups({ pickups }) {
 }
 
 export default function AdminDashboardPage() {
-  const [metrics, setMetrics] = useState(null);
+  const initial=useAdminInitialPage('overview');
+  const [metrics, setMetrics] = useState(()=>initial?.ok?initial.data:null);
+  const avoidInitialGet=useRef(Boolean(initial));
   const latestRequest = useRef(0);
   const metricReads = useRef(null);
   if (!metricReads.current) metricReads.current = createAdminReadFlight();
   const [period, setPeriod] = useState('today');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(!initial);
+  const [error, setError] = useState(()=>initial&&!initial.ok?initial.error:null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
   const PERIOD_LABELS = {
@@ -159,6 +162,10 @@ export default function AdminDashboardPage() {
   }, []);
 
   useEffect(() => {
+    // A freshly authorized bootstrap covers only the default Today period.
+    // Manual refresh, back navigation and all filter changes still fetch.
+    if(avoidInitialGet.current&&period==='today') return;
+    avoidInitialGet.current=false;
     fetchMetrics(period, customFrom, customTo);
     return () => { ++latestRequest.current; };
   }, [period, fetchMetrics]);

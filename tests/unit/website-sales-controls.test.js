@@ -88,3 +88,37 @@ test('staff cannot remove or under-allocate an already booked window',async()=>{
     sql.includes('FROM fish')?{rows:[{id:a},{id:b}],rowCount:2}:{rows:[],rowCount:0}};
   for(const slots of [[],[{...slot(),fishKg:{[a]:.9,[b]:1}}]]) await assert.rejects(api.saveControls(db,store,{...r,eligibleFishIds:[],version:1,slots},{adminId:'admin',reason:'adjust',now:clock}),{code:'PICKUP_IN_USE'});
 });
+
+// The accelerated admin-only read keeps the legacy-schema and no-row behavior.
+test('admin sales snapshot uses three fresh statements and preserves hours and capability',async()=>{
+  const storeId='fixture-store';
+  const config={...api.defaults(),version:2};
+  const fixture=(supported,stored)=>({
+    calls:[],
+    async query(sql,args) {
+      this.calls.push(sql);
+      if(sql.includes('FROM settings')) return {rows:[
+        {key:'active_store_id',value:storeId},
+        {key:'store_info',value:JSON.stringify({storeId,openingTime:'6:00 AM',closingTime:'9:00 PM'})}
+      ]};
+      if(sql.includes('pg_attribute')) {
+        assert.deepEqual(args,[storeId]);
+        assert.ok(sql.includes("to_jsonb(sc)->'scheduling'"));
+        return {rows:[{supported,store_id:stored?storeId:null,version:stored?2:null,controls:stored?config:null,
+          scheduling:supported&&stored?{enabled:true,eligibleFishIds:[a]}:null}]};
+      }
+      if(sql.includes('FROM fish')) return {rows:[{id:a,name:'Fixture fish'}]};
+      throw Error('unexpected read');
+    }
+  });
+  for(const supported of [false,true])for(const stored of [false,true]){
+    const db=fixture(supported,stored),result=await api.readAdminSalesControls(db);
+    assert.equal(db.calls.length,3);
+    assert.equal(result.storeId,storeId);
+    assert.equal(result.controls.version,stored?2:0);
+    assert.equal(result.scheduling.supported,supported);
+    assert.equal(result.scheduling.configured,supported&&stored);
+    assert.deepEqual(result.scheduling.hours,supported?{openingTime:'06:00',closingTime:'21:00'}:null);
+    assert.deepEqual(result.fish,[{id:a,name:'Fixture fish'}]);
+  }
+});

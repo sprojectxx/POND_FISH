@@ -15,6 +15,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { getAdminLoginUrl, isPortalSubdomain } from '@/lib/portal-routing';
 import { createAdminReadFlight, ADMIN_SESSION_REVISION_KEY, announceAdminSessionChange } from '@/lib/admin-read-flight';
+import {AdminInitialPageContext,initialAdminPage} from '@/lib/admin-initial-page';
 import './admin.css';
 
 export default function AdminLayout({ children }) {
@@ -28,6 +29,8 @@ export default function AdminLayout({ children }) {
 
   const [mounted, setMounted] = useState(false);
   const [adminUser, setAdminUser] = useState(null);
+  const [initialPage,setInitialPage]=useState(null);
+  const consumeInitialPage=useCallback(seed=>setInitialPage(current=>current===seed?null:current),[]);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [networkError, setNetworkError] = useState(false);
   const [serviceError, setServiceError] = useState(null);
@@ -48,6 +51,8 @@ export default function AdminLayout({ children }) {
       if (event.key === ADMIN_SESSION_REVISION_KEY) {
         ++authGeneration.current;
         authReads.current.reset();
+        setInitialPage(null);
+        setAdminUser(null);
         // A different tab changed the HttpOnly cookie. Forget all mounted
         // page state and requests before entering the new session.
         window.location.reload();
@@ -83,6 +88,7 @@ export default function AdminLayout({ children }) {
 
     if (isLogin) {
       authReads.current.reset();
+      setInitialPage(null);
       setAdminUser(null);
       setCheckingAuth(false);
       setNetworkError(false);
@@ -92,12 +98,16 @@ export default function AdminLayout({ children }) {
     }
 
     setCheckingAuth(true);
+    setInitialPage(null);
     setNetworkError(false);
     setServiceError(null);
     setPermissionError(null);
 
     try {
-      const res = await authReads.current.read('/api/v1/admin/auth/me?summary=1');
+      const initialPath=window.location.pathname;
+      const page=initialAdminPage(initialPath,isPortalSubdomain('admin'));
+      const endpoint='/api/v1/admin/auth/me?summary=1'+(page?'&bootstrap='+page:'');
+      const res = await authReads.current.read(endpoint);
       if (generation !== authGeneration.current) return;
 
       // 401: Confirmed unauthenticated / expired / revoked session -> redirect to login
@@ -148,6 +158,9 @@ export default function AdminLayout({ children }) {
 
       const data = res.body || {};
       if (data.success && data.admin) {
+        if(page&&data.initialPage?.page===page&&initialPath===window.location.pathname) {
+          setInitialPage({path:initialPath,generation,payload:data.initialPage});
+        }
         setAdminUser(data.admin);
       } else {
         console.warn('[AdminLayout] Incomplete auth response:', data);
@@ -174,8 +187,21 @@ export default function AdminLayout({ children }) {
     verifyAuth();
     // StrictMode immediately repeats this effect. Invalidate the observer,
     // not its in-flight GET; the second observer joins the same fresh read.
-    return () => { ++authGeneration.current; };
+    return () => {
+      const cancelled=++authGeneration.current;
+      // StrictMode setups can join the existing pending GET; an actual unmount
+      // or replaced session must abort it instead of keeping an obsolete read.
+      queueMicrotask(()=>{
+        if(authGeneration.current===cancelled) authReads.current.reset();
+      });
+    };
   }, [verifyAuth]);
+
+  // Discard an unconsumed seed as soon as navigation moves away. Use the
+  // browser pathname because dedicated admin subdomains can be rewritten.
+  useEffect(()=>{
+    setInitialPage(current=>current&&current.path!==window.location.pathname?null:current);
+  },[pathname]);
 
   // Auto-close menu on route change
   useEffect(() => {
@@ -206,6 +232,7 @@ export default function AdminLayout({ children }) {
   const handleLogout = async () => {
     ++authGeneration.current;
     authReads.current.reset();
+    setInitialPage(null);
     setAdminUser(null);
     setCheckingAuth(true);
     try {
@@ -735,7 +762,12 @@ export default function AdminLayout({ children }) {
 
         {/* Page Content */}
         <main className="pf-admin-main">
-          {children}
+          <AdminInitialPageContext.Provider value={{
+            seed:initialPage?.generation===authGeneration.current&&typeof window!=='undefined'&&initialPage.path===window.location.pathname?initialPage:null,
+            consume:consumeInitialPage,
+          }}>
+            {children}
+          </AdminInitialPageContext.Provider>
         </main>
       </div>
 

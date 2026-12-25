@@ -1,6 +1,7 @@
 'use client';
 
-import { cloneElement, useCallback, useEffect, useId, useState } from 'react';
+import { cloneElement, useCallback, useEffect, useId, useRef, useState } from 'react';
+import {useAdminInitialPage} from '@/lib/admin-initial-page';
 import AdminPageHeader from '@/components/ui/AdminPageHeader';
 import RefreshIcon from '@/components/ui/RefreshIcon';
 import styles from './sales.module.css';
@@ -150,20 +151,29 @@ function ScheduledBooking({ fish, savedWindowCount, saved, draft, onChange, savi
 }
 
 export default function SalesControls() {
-  const [data, setData] = useState(null), [controls, setControls] = useState(null), [reason, setReason] = useState('');
+  const initial=useAdminInitialPage('sales-controls');
+  const [data, setData] = useState(()=>initial?.ok?initial.data:null), [controls, setControls] = useState(()=>initial?.ok?initial.data.controls:null), [reason, setReason] = useState('');
+  const loadRequest=useRef(null);
   const [scheduleDraft, setScheduleDraft] = useState(null);
-  const [busy, setBusy] = useState(true), [error, setError] = useState(''), [notice, setNotice] = useState(''), [filter, setFilter] = useState('');
+  const [busy, setBusy] = useState(!initial), [error, setError] = useState(()=>initial&&!initial.ok?initial.error:''), [notice, setNotice] = useState(''), [filter, setFilter] = useState('');
   const endpoint = '/api/v1/admin/sales-controls';
   const load = useCallback(async () => {
+    loadRequest.current?.abort();
+    const controller=new AbortController();
+    loadRequest.current=controller;
     setBusy(true); setError(''); setNotice('');
     try {
-      const r = await fetch(endpoint, { cache: 'no-store', credentials: 'same-origin' }), j = await r.json();
+      const r = await fetch(endpoint, { cache: 'no-store', credentials: 'same-origin',signal:controller.signal }), j = await r.json();
+      if(controller.signal.aborted||loadRequest.current!==controller) return;
       if (!r.ok || !j.success) throw new Error(j.error?.message || 'Could not load controls.');
       setData(j.data); setControls(j.data.controls); setReason(''); setScheduleDraft(null);
-    } catch (e) { setError(e.message); }
-    finally { setBusy(false); }
+    } catch (e) { if(!controller.signal.aborted&&loadRequest.current===controller) setError(e.message); }
+    finally { if(!controller.signal.aborted&&loadRequest.current===controller) setBusy(false); }
   }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if(!initial) load();
+    return ()=>loadRequest.current?.abort();
+  }, [initial,load]);
 
   const set = (key, value) => setControls(old => ({ ...old, [key]: value }));
   const nested = (key, field, v) => setControls(old => ({ ...old, [key]: { ...old[key], [field]: v } }));

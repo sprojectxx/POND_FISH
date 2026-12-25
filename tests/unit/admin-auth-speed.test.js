@@ -11,6 +11,9 @@ process.env.JWT_SECRET = 'isolated-admin-request-fixture-secret-2026';
 process.env.NODE_ENV = 'test';
 const db = require('../../lib/db/pool');
 const repo = require('../../lib/db/repositories/adminRepository');
+const dashboard = require('../../lib/engines/admin-dashboard');
+const sales = require('../../lib/engines/sales-controls');
+const crud = require('../../lib/engines/admin-crud');
 const rbac = require('../../lib/engines/rbac');
 const { createAdminReadFlight } = require('../../lib/admin-read-flight');
 
@@ -25,6 +28,12 @@ new Function('require', 'exports', 'NextResponse', code)(createRequire(routeFile
 test('fresh grouped auth and summary/profile contracts', async t => {
   const originalQuery = db.query;
   const originalAdmin = repo.findAdminById;
+  const originalDashboard = dashboard.getDashboardMetrics;
+  const originalSales = sales.readAdminSalesControls;
+  const originalPool = db.getPool;
+  const originalListFish = crud.listFish;
+  const originalListCategories = crud.listCategories;
+  const fixtureRunner = {};
   const id = 'fixture-a';
   let admin, registry, calls, failure;
   const issue = (fields = {}) => jwt.sign({
@@ -89,6 +98,50 @@ test('fresh grouped auth and summary/profile contracts', async t => {
       assert.deepEqual(calls,['snapshot','audit']);
     });
 
+    await t.test('authorized initial pages share one fresh auth check, never dispatch arbitrary reads, and report page failures separately', async () => {
+      const bootstrap=(page,token,summary=true)=>new Request(
+        'http://localhost:3000/api/v1/admin/auth/me?summary='+(summary?'1':'0')+'&bootstrap='+encodeURIComponent(page),
+        {headers:{authorization:'Bearer '+token}});
+      dashboard.getDashboardMetrics=async options=>{calls.push('overview');assert.deepEqual(options,{period:'today'});return {fixture:'overview'}};
+      sales.readAdminSalesControls=async runner=>{assert.equal(runner,fixtureRunner);calls.push('sales-controls');return {fixture:'sales-controls'}};
+      db.getPool=()=>fixtureRunner;
+      crud.listFish=async filters=>{assert.deepEqual(filters,{});calls.push('fish');return [{fixture:'fish'}]};
+      crud.listCategories=async()=>{calls.push('categories');return [{fixture:'category'}]};
+      for(const page of ['overview','sales-controls','fish']) {
+        reset();const token=issue();
+        const res=await route.exports.GET(bootstrap(page,token));
+        assert.equal(res.status,200);
+        const body=await res.json();
+        assert.equal(body.admin.id,id);
+        assert.deepEqual(body.initialPage,{page,ok:true,data:page==='fish'?{fish:[{fixture:'fish'}],categories:[{fixture:'category'}]}:{fixture:page}});
+        assert.deepEqual(calls,page==='fish'?['snapshot','fish','categories']:['snapshot',page]);
+        assert.equal(res.headers.get('cache-control'),'private, no-store');
+        assert.ok(res.headers.get('server-timing').includes('auth;dur='));
+        calls=[];registry={};
+        const denied=await route.exports.GET(bootstrap(page,token));
+        assert.equal(denied.status,401);
+        assert.equal((await denied.json()).initialPage,undefined);
+        assert.deepEqual(calls,['snapshot']);
+      }
+      reset();
+      const unknown=await route.exports.GET(bootstrap('/api/v1/admin/inventory',issue()));
+      assert.equal((await unknown.json()).initialPage,undefined);
+      assert.deepEqual(calls,['snapshot']);
+      reset();
+      const full=await route.exports.GET(bootstrap('sales-controls',issue(),false));
+      assert.equal((await full.json()).initialPage,undefined);
+      assert.deepEqual(calls,['snapshot','audit']);
+      reset();
+      sales.readAdminSalesControls=async()=>{calls.push('sales-controls');throw Error('PRIVATE FIXTURE FAILURE')};
+      const broken=await route.exports.GET(bootstrap('sales-controls',issue()));
+      assert.equal(broken.status,200);
+      const body=await broken.json();
+      assert.equal(body.admin.id,id);
+      assert.equal(body.initialPage.ok,false);
+      assert.ok(!JSON.stringify(body).includes('PRIVATE FIXTURE FAILURE'));
+      assert.deepEqual(calls,['snapshot','sales-controls']);
+    });
+
     await t.test('revocation, expiry, inactive account and credential change are fresh each request', async () => {
       for (const mutate of [
         () => { registry = {}; },
@@ -140,6 +193,11 @@ test('fresh grouped auth and summary/profile contracts', async t => {
   } finally {
     db.query=originalQuery;
     repo.findAdminById=originalAdmin;
+    dashboard.getDashboardMetrics=originalDashboard;
+    sales.readAdminSalesControls=originalSales;
+    db.getPool=originalPool;
+    crud.listFish=originalListFish;
+    crud.listCategories=originalListCategories;
   }
 });
 
