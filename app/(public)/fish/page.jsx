@@ -12,12 +12,14 @@ import styles from './catalogue.module.css';
 
 function resolveCategory(value, categories) {
   const term = value.trim().toLowerCase();
-  if (!term) return '';
+  if (!term) return { id: '', query: '' };
 
   const exact = categories.find(({ id, slug, name }) =>
     [id, slug, name].some((field) => field?.toLowerCase() === term)
   );
-  if (exact) return exact.id;
+  // The API already accepts a canonical slug or name. Keep its original query key
+  // when the option list arrives; only a fuzzy alias needs a second lookup.
+  if (exact) return { id: exact.id, query: /[%_]/.test(term) ? exact.id : term };
 
   const similar = categories.find(({ name, slug }) =>
     name.toLowerCase().includes(term) ||
@@ -26,7 +28,7 @@ function resolveCategory(value, categories) {
     ((term.includes('marine') || term.includes('sea')) && slug === 'marine') ||
     ((term.includes('shell') || term.includes('prawn')) && slug === 'shellfish')
   );
-  return similar?.id ?? value;
+  return { id: similar?.id ?? value, query: similar?.id ?? term };
 }
 
 function CatalogueSkeleton() {
@@ -47,7 +49,9 @@ function FishCatalogueContent({ initialSearch, initialCategory }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
-  const selectedCategory = category ?? resolveCategory(initialCategory, categories);
+  const resolvedCategory = resolveCategory(initialCategory, categories);
+  const selectedCategory = category ?? resolvedCategory.id;
+  const categoryQuery = category ?? resolvedCategory.query;
   const searchTerm = search.trim();
   const previousSearch = useRef(searchTerm);
   const hasFilters = Boolean(searchTerm || selectedCategory || availability);
@@ -78,7 +82,7 @@ function FishCatalogueContent({ initialSearch, initialCategory }) {
     const timer = setTimeout(async () => {
       const params = new URLSearchParams();
       if (searchTerm) params.set('search', searchTerm);
-      if (selectedCategory) params.set('category', selectedCategory);
+      if (categoryQuery) params.set('category', categoryQuery);
       if (availability) params.set('available', 'true');
       if (availability === 'online') params.set('online_bookable', 'true');
 
@@ -98,7 +102,7 @@ function FishCatalogueContent({ initialSearch, initialCategory }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [searchTerm, selectedCategory, availability, retry]);
+  }, [searchTerm, categoryQuery, availability, retry]);
 
   function resetFilters() {
     setSearch('');

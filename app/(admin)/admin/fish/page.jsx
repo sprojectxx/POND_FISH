@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 /**
  * ADMIN-05 — Fish Varieties & Stock Management
  * Coastal Storefront Theme Alignment (Ported from PondFish Public Storefront)
@@ -405,8 +407,8 @@ export default function AdminFishPage() {
         title="Fish Varieties & Inventory"
         actions={
           <div className="pf-admin-fish-actions-row" style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-            <a href="/admin/stock" className="pf-admin-btn pf-admin-btn-primary">Receive stock</a>
-            <a href="/admin/stock?mode=remove" className="pf-admin-btn pf-admin-btn-secondary">Remove stock</a>
+            <Link prefetch={false} href="/admin/stock" className="pf-admin-btn pf-admin-btn-primary">Receive stock</Link>
+            <Link prefetch={false} href="/admin/stock?mode=remove" className="pf-admin-btn pf-admin-btn-secondary">Remove stock</Link>
             {/* View Toggle: Cards vs Table */}
             <div
               style={{

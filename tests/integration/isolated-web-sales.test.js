@@ -70,34 +70,40 @@ test('website checkout, staff handoff, reorder and consent on an empty disposabl
   await t.test('migration defaults: free fees, immediate only, no unsolicited add-on',async()=>{
     const q=await quote(one);assert.equal(q.sales.pickup,null);assert.deepEqual(q.sales.slots,[]);assert.deepEqual(q.sales.recommendations,[]);assert.equal(q.sales.pricing.cuttingFee+q.sales.pricing.labourFee,0);
   });
-  config=await save({...config,eligibleFishIds:[b],cutting:{enabled:true,amount:12},labour:{enabled:true,amount:5},slots:[{...pickup,capacity:1,fishKg:{[a]:2,[b]:1}},{day:tomorrow,time:'09:00',capacity:2,fishKg:{[b]:2}}]});
+  config=await save({...config,eligibleFishIds:[b],threshold:{...config.threshold,enabled:true,minimum:100,discountPct:0},cutting:{enabled:true,amount:12},labour:{enabled:true,amount:5},slots:[{...pickup,capacity:1,fishKg:{[a]:2,[b]:1}},{day:tomorrow,time:'09:00',capacity:2,fishKg:{[b]:2}}]});
   const choice={pickup,recommendedFishId:b};let priceQuote;
   await t.test('explicit item allocation, genuine new add-on, locked total, fee and old quote rejection',async()=>{
     const plain=await quote(one);assert.equal(plain.sales.slots.length,1);assert.equal(plain.sales.recommendations[0].fishId,b);assert.equal(plain.summary.basePayableAmount,117);
-    priceQuote=await quote(one,choice,{includePaymentSnapshot:true});assert.equal(priceQuote.items.length,2);assert.equal(priceQuote.sales.pricing.recommendationDiscount,5);assert.equal(priceQuote.summary.basePayableAmount,162);assert.equal(priceQuote.salesSnapshot.storeId,'pond');
+    priceQuote=await quote(one,choice,{includePaymentSnapshot:true});assert.equal(priceQuote.items.length,2);assert.equal(priceQuote.sales.pricing.eligibleSpend,100);assert.equal(priceQuote.sales.pricing.thresholdDiscount,0);assert.equal(priceQuote.sales.pricing.recommendationDiscount,5);assert.equal(priceQuote.summary.basePayableAmount,162);assert.equal(priceQuote.salesSnapshot.storeId,'pond');
     await assert.rejects(quote(one,{recommendedFishId:a}),{code:'RECOMMENDATION_UNAVAILABLE'});
     await assert.rejects(quote(one,{...choice,price:1}),{code:'SALES_INVALID_INPUT'});
     await assert.rejects(quote(one,{pickup:{day:tomorrow,time:'09:00'}}),{code:'PICKUP_UNAVAILABLE'});
     await assert.rejects(booking.createBooking({customerId:one,webCheckout:{attemptId:randomUUID(),items:select,quoteKey:plain.webQuoteKey,salesSelection:choice}}),{code:'CHECKOUT_CHANGED'});
   });
-  config=await save({...config,threshold:{enabled:true,minimum:145,discountPct:100,freeCutting:true,freeLabour:true}});
+  // Reach a true zero payable through an independent catalogue campaign, not an invented whole-cart checkout offer.
+  const ordinaryItems=[...select,{fishId:b,quantity:1}], catalogCode='FIXTURE-ZERO-DUE';
+  const catalogFree=fishId=>pool.query("insert into discounts(id,fish_id,discount_code,discount_percent,starts_at,expires_at,active,created_at) values($1,$2,$3,100,now()-interval '1 hour',now()+interval '1 hour',true,now())",[randomUUID(),fishId,catalogCode]);
+  const clearFree=()=>pool.query('delete from discounts where discount_code=$1',[catalogCode]);
+  config=await save({...config,cutting:{enabled:false,amount:0},labour:{enabled:false,amount:0}});
+  await catalogFree(a);await catalogFree(b);
   let winner,other;
   await t.test('two customers race for final slot: one booking, one stock reservation per line; retries return same receipt',async()=>{
     const attempts=await Promise.all(customers.map(async who=>{
-      const q=await quote(who,choice);assert.equal(q.sales.pricing.thresholdDiscount,150);assert.equal(q.sales.pricing.recommendationDiscount,0);
-      assert.equal(q.summary.finalPayableAmount,0);return {customerId:who,webCheckout:{items:select,salesSelection:choice,quoteKey:q.webQuoteKey,attemptId:randomUUID()}};
+      const q=await quote(who,{pickup},{webItems:ordinaryItems});assert.equal(q.items.length,2);assert.ok(q.items.every(item=>Number(item.subtotal)===0));assert.equal(q.sales.pricing.thresholdDiscount,0);assert.equal(q.sales.pricing.recommendationDiscount,0);
+      assert.equal(q.summary.finalPayableAmount,0);return {customerId:who,webCheckout:{items:ordinaryItems,salesSelection:{pickup},quoteKey:q.webQuoteKey,attemptId:randomUUID()}};
     }));
     const res=await Promise.allSettled(attempts.map(req=>booking.createBooking(req)));
     assert.equal(res.filter(r=>r.status==='fulfilled').length,1,JSON.stringify(res.map(x=>x.reason?.message)));
     const i=res.findIndex(x=>x.status==='fulfilled');winner=res[i].value;other=customers[1-i];
     assert.equal(res[1-i].reason.code,'PICKUP_UNAVAILABLE');assert.equal((await booking.createBooking(attempts[i])).id,winner.id);
     assert.equal(Number((await pool.query('select sum(reserved_quantity) n from inventory')).rows[0].n),2);
-    assert.equal(winner.sales_snapshot.pricing.thresholdDiscount,150);assert.equal(Number(winner.total_amount),0);assert.equal(new Date(winner.pickup_at).toISOString(),rules.slotTime(day7,'08:30'));
+    assert.equal(winner.sales_snapshot.pricing.thresholdDiscount,0);assert.equal(Number(winner.total_amount),0);assert.equal(new Date(winner.pickup_at).toISOString(),rules.slotTime(day7,'08:30'));
     assert.ok(new Date(winner.expires_at)>new Date(winner.pickup_at));assert.equal((await repo.findBookingForWorker(winner.id)).sales_snapshot.pickup.day,day7);
     await assert.rejects(pool.query("update bookings set pickup_at=now() where id=$1",[winner.id]),/immutable/);
     await assert.rejects(save({...config,slots:[]}),{code:'PICKUP_IN_USE'});
     assert.equal((await pool.query('select count(*)::int n from bookings')).rows[0].n,1);
   });
+  await clearFree();
   await t.test('current-price owned reorder, private opt-in/out and no sends',async()=>{
     await pool.query('update fish set unit_price=125 where id=$1',[a]);
     assert.equal((await shopping.reorderOptions(winner.customer_id,winner.id)).find(f=>f.fishId===a).unitPrice,125);
@@ -135,15 +141,17 @@ test('website checkout, staff handoff, reorder and consent on an empty disposabl
     await assert.rejects(revisedSave({}, {enabled:true,eligibleFishIds:['11111111-1111-4111-8111-111111111111']}),{code:'SALES_INVALID_INPUT'});
     const saved=await revisedSave({threshold:{...config.threshold,enabled:false},cutting:{enabled:false,amount:0},labour:{enabled:false,amount:0}},schedule);
     assert.equal(saved.scheduling.configured,true);assert.deepEqual(saved.scheduling.hours,{openingTime:'08:30',closingTime:'18:00'});
-    const without=await quote(one);assert.equal(without.sales.scheduling.mode,'configured');assert.equal(without.sales.scheduling.available,false);
+    const without=await quote(one);assert.deepEqual(without.sales.recommendations,[]);await assert.rejects(quote(one,{recommendedFishId:b}),{code:'RECOMMENDATION_UNAVAILABLE'});assert.equal(without.sales.scheduling.mode,'configured');assert.equal(without.sales.scheduling.available,false);
     assert.match(without.sales.scheduling.reason,/online payment/);assert.deepEqual(without.sales.slots,[]);
     await assert.rejects(quote(one,{pickup:{day:tomorrow,time:'11:17'}}),{code:'PICKUP_UNAVAILABLE'});
     assert.equal((await pool.query('select count(*)::int n from bookings')).rows[0].n,1);
     await pool.query("update fish set image_url='/fixture-only-fish.jpg' where id=$1",[b]);
-    await revisedSave({threshold:{enabled:true,minimum:150,discountPct:10,freeCutting:false,freeLabour:false}},undefined);
+    await revisedSave({threshold:{enabled:true,minimum:150,discountPct:0,freeCutting:false,freeLabour:false}},undefined);
     const offer=await quote(one);assert.equal(offer.sales.recommendations.find(f=>f.fishId===b).imageUrl,'/fixture-only-fish.jpg');
     assert.equal(offer.sales.pricing.spendProgress.remaining,25);
-    await revisedSave({threshold:{enabled:true,minimum:1,discountPct:100,freeCutting:false,freeLabour:false}}, {enabled:true,eligibleFishIds:[b]});
+    await assert.rejects(quote(one,{recommendedFishId:b}),{code:'RECOMMENDATION_UNAVAILABLE'}); // The extra cannot fund its own minimum.
+    await catalogFree(a);
+    await revisedSave({}, {enabled:true,eligibleFishIds:[b]});
     const excluded=await quote(one);assert.match(excluded.sales.scheduling.reason,/not eligible/);
     await revisedSave({},schedule);
     const ready=await quote(one);assert.equal(ready.sales.scheduling.available,true);
@@ -182,6 +190,7 @@ test('website checkout, staff handoff, reorder and consent on an empty disposabl
     assert.equal((await pool.query('select count(*)::int n from bookings')).rows[0].n,2);
   });
 
+  await clearFree();
   await t.test('pay-at-pickup requires the collection guard, binds the tender to the quote and reserves current stock with cash due',async()=>{
     await assert.rejects(quote(one,{}, {tender:'PAY_AT_PICKUP'}),{code:'SALES_NOT_READY'});
     await assert.rejects(quote(one,{}, {tender:'CASH'}),{code:'SALES_INVALID_INPUT'});

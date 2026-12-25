@@ -13,7 +13,7 @@ const seed=()=>{
   const [a,b]=fishSeed;
   const controls={...rule.defaults(),eligibleFishIds:[b.id],slots:[{day:rule.indiaDay(Date.now(),1),time:'09:00',
     capacity:extended?1:8,fishKg:{[a.id]:10,[b.id]:10}}]};
-  if(extended) controls.threshold={enabled:true,minimum:350,discountPct:15,freeCutting:true,freeLabour:false};
+  controls.threshold={enabled:true,minimum:extended?350:180,discountPct:0,freeCutting:extended,freeLabour:false};
   return {fish:fishSeed.map(f=>({...f})),controls,orders:new Map(),history:[],usage:new Map()};
 };
 const reply=(data,status=200)=>NextResponse.json(data,{status,headers:{'Cache-Control':'no-store'}});
@@ -59,7 +59,7 @@ async function handle(req,{params}){
     if(!f||ids.has(f.id)||!Number.isFinite(q)||q<=0||q>10||Math.abs(q*1000-Math.round(q*1000))>0.00001||q>f.availableKg)throw Error('Edit the sample basket to use an available quantity of each fish.');
     ids.add(f.id);return {fishId:f.id,name:f.name,unitPrice:f.unitPrice,subtotal:money(f.unitPrice*q),quantity:q,quantityKg:q};
   });
-  const recs=store.fish.filter(f=>!ids.has(f.id)&&c.eligibleFishIds.includes(f.id)&&c.recommendationPct>0&&f.availableKg>=1)
+  const recs=(c.threshold.enabled?store.fish:[]).filter(f=>!ids.has(f.id)&&c.eligibleFishIds.includes(f.id)&&c.recommendationPct>0&&f.availableKg>=1)
     .map(f=>({fishId:f.id,name:f.name,imageUrl:f.imageUrl||null,unitPrice:f.unitPrice,quantityKg:1,percent:c.recommendationPct}));
   if(chosen.recommendedFishId){
     const offer=recs.find(o=>o.fishId===chosen.recommendedFishId);
@@ -86,6 +86,6 @@ async function handle(req,{params}){
   }
   for(const i of items){const f=store.fish.find(x=>x.id===i.fishId);f.availableKg=Math.round((f.availableKg-i.quantityKg)*1000)/1000;}
   store.orders.set(id,receipt);store.history.unshift(receipt);return reply({success:true,data:receipt});
- }catch(e){return failure('SAMPLE_INPUT',e.message,400);}
+ }catch(e){return e.code==='RECOMMENDATION_UNAVAILABLE'?failure(e.code,e.message):failure('SAMPLE_INPUT',e.message,400);}
 }
 export { handle as GET, handle as PUT, handle as POST };

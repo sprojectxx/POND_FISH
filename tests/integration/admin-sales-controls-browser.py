@@ -67,41 +67,37 @@ def exercise(browser,width):
     save=page.get_by_role("button",name="Save controls",exact=True)
     save_help=page.locator("#sales-save-help")
     reason=page.get_by_label("Reason for change",exact=True)
-    pct=page.get_by_label("Discount on the added fish (%)")
+    pct=page.get_by_label("Discount on the extra fish (%)")
     title=page.get_by_role("heading",name="Sales Controls",exact=True)
     preview=page.locator("section").filter(has=page.get_by_role("heading",name="Scheduled booking",exact=True))
     booking=preview.get_by_role("switch",name="Allow scheduled booking")
     schedule_fish=preview.get_by_label("Fixture fish",exact=True)
-    offers=page.locator("section").filter(has=page.get_by_role("heading",name="Recommended fish",exact=True))
+    offers=page.locator("section").filter(has=page.get_by_role("heading",name="Spend-to-unlock offer",exact=True))
     expect(title).to_have_class("pf-admin-page-title")
     assert title.evaluate("el=>getComputedStyle(el).color")=="rgb(15, 44, 89)"
     assert save.evaluate("el=>getComputedStyle(el).backgroundColor")=="rgb(30, 86, 160)"
-    expect(preview.get_by_text("UI preview only",exact=True)).to_be_visible()
+    expect(preview.get_by_text("UI preview only",exact=True)).to_have_count(0)
+    expect(preview.get_by_text("Scheduled booking settings are unavailable",exact=False)).to_be_visible()
     expect(preview.get_by_text("1 existing pickup window remains configured",exact=False)).to_be_visible()
     expect(save).to_be_disabled()
     expect(save_help).to_have_text("No changes to save.")
     expect(booking).to_have_attribute("aria-checked","false")
     expect(schedule_fish).to_be_disabled()
-    booking.click()
-    expect(booking).to_have_attribute("aria-checked","true")
-    schedule_fish.check()
-    expect(preview.get_by_text("1 eligible · 0 excluded",exact=True)).to_be_visible()
-    expect(offers.get_by_label("Fixture fish",exact=True)).not_to_be_checked()
+    expect(booking).to_be_disabled()
     expect(save).to_be_disabled()
-    assert len(puts)==0, "Preview changes must not issue any PUT"
+    assert not puts, "Unavailable schedule settings must not issue any PUT"
     assert page.get_by_role("button",name="Add pickup window").count()==0
     assert page.get_by_label("Order capacity",exact=True).count()==0
 
+    page.get_by_label("Enable the checkout offer").check()
     offers.get_by_label("Fixture fish",exact=True).check()
     page.get_by_label("Charge for cutting").check()
     page.get_by_label("Per order (₹)",exact=True).fill("15.25")
     page.get_by_label("Charge for labour").check()
     page.get_by_label("Per order (₹)",exact=True).nth(1).fill("")
     page.get_by_label("Charge for labour").uncheck()
-    page.get_by_label("Enable a spend benefit").check()
     page.get_by_label("Minimum eligible spend (₹)").fill("200")
-    page.get_by_label("Extra discount (%)").fill("4")
-    page.get_by_label("Waive labour fee").check()
+    page.get_by_label("Also waive labour at the minimum").check()
     reason.fill("four")
     expect(save).to_be_disabled()
     expect(save_help).to_contain_text("at least 5 characters")
@@ -116,9 +112,10 @@ def exercise(browser,width):
     assert c["slots"]==DEF["slots"],"Legacy windows changed"
     assert saved["eligibleFishIds"]==[BASE] and saved["cutting"]=={"enabled":True,"amount":15.25}
     assert saved["labour"]["enabled"] is False and isinstance(saved["labour"]["amount"],(int,float))
-    assert saved["threshold"]["freeLabour"]
-    expect(booking).to_have_attribute("aria-checked","true")
-    expect(schedule_fish).to_be_checked()
+    assert saved["threshold"]["enabled"] and saved["threshold"]["minimum"]==200 and saved["threshold"]["freeLabour"]
+    assert saved["recommendationPct"]==10 and saved["threshold"]["discountPct"]==0
+    expect(booking).to_have_attribute("aria-checked","false")
+    expect(schedule_fish).to_be_disabled()
 
     page.reload()
     expect(booking).to_have_attribute("aria-checked","false")
@@ -199,7 +196,7 @@ def exercise(browser,width):
     assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth"),"horizontal overflow"
     assert not errors,errors
     ctx.close()
-    print(f"PASS {width}px actual sidebar to Sales Controls: unsupported preview isolation, legacy opt-out, explicit policy and valid-hour saves, unchanged legacy slots, unrelated fields, stale recovery.",flush=True)
+    print(f"PASS {width}px actual sidebar to Sales Controls: unavailable scheduling isolation, legacy opt-out, explicit policy and valid-hour saves, unchanged legacy slots, unrelated fields, stale recovery.",flush=True)
 
 
 def main():

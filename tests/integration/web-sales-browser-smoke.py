@@ -49,7 +49,7 @@ def run_fixture(page, context, width):
     payment_calls = []
     sales = {"pickup": {"day": DAY, "time": TIME}, "recommendedFishId": OFFER}
     charges = {"cuttingFee": 0, "labourFee": 5, "thresholdDiscount": 0,
-               "recommendationDiscount": 10, "totalDiscount": 10, "thresholdQualified": False}
+               "recommendationDiscount": 10, "totalDiscount": 10, "thresholdQualified": True}
     booking = {"id": BOOK, "booking_code": "TEST-ONLY", "is_demo": True,
                "created_at": DAY + "T03:30:00Z", "expires_at": DAY + "T06:30:00Z",
                "pickup_at": DAY + "T04:00:00Z", "sales_snapshot": {"pricing": charges, "pickup": sales["pickup"]},
@@ -87,7 +87,7 @@ def run_fixture(page, context, width):
                      "canProceedToBooking":True, "summary":{"subtotal":300 if extra else 200,"finalPayableAmount":0,
                      "totalFee":0,"basePayableAmount":0,"subscriptionCreditUsed":0},
                      "inventory":{"isAvailable":True,"issues":[]},"paymentGateway":{"required":False},
-                     "sales":{"pickup":choices["pickup"], "pricing":dict(charges, eligibleSpend=300 if extra else 200, recommendationDiscount=10 if extra else 0,
+                     "sales":{"pickup":choices["pickup"], "pricing":dict(charges, eligibleSpend=200, recommendationDiscount=10 if extra else 0,
                      labourFee=5 if extra else 0), "slots":[{"day":DAY,"time":TIME,"remainingCapacity":1}],
                      "recommendations":[{"fishId":OFFER,"name":"Extra fish","quantityKg":1,"percent":10,"unitPrice":100,"imageUrl":"/fixture/extra.svg"}]}}
             if empty_offers[0]: quote["sales"]["recommendations"]=[]
@@ -97,31 +97,31 @@ def run_fixture(page, context, width):
             if paid[0]:
                 quote.update(isDemo=False, canProceedToBooking=False, paymentGateway={"required":True,"webTestEnabled":True})
                 quote["summary"].update(basePayableAmount=250,finalPayableAmount=255,totalFee=5)
-            # Synthetic quote projection mirrors the public contract; real precedence is tested in unit tests.
+            # The optional extra never funds its own unlock or discounts the base cart.
             pricing=quote["sales"]["pricing"]
-            minimum, pct=(150,10) if paid[0] else (250,2)
+            minimum=250 if progress_case[0]=="normal" else 200
             eligible=pricing["eligibleSpend"]
             qualified=eligible>=minimum
-            spend=eligible*pct/100 if qualified else 0
+            pct=0 if progress_case[0]=="fee-only" else 10
+            if extra and (not qualified or not pct or progress_case[0]=="legacy" or empty_offers[0]):
+                return send({"error":{"code":"RECOMMENDATION_UNAVAILABLE","message":"Remove the unavailable extra fish."}},409)
             addon=10 if extra else 0
-            pricing.update(thresholdQualified=qualified,thresholdDiscount=spend if spend>addon else 0,
-                           recommendationDiscount=addon if addon>=spend else 0,totalDiscount=max(spend,addon))
+            pricing.update(thresholdQualified=qualified,thresholdDiscount=0,recommendationDiscount=addon,totalDiscount=addon)
             pricing["spendProgress"]=dict(minimum=minimum,eligibleSpend=eligible,remaining=max(0,minimum-eligible),
-                discountPct=pct,freeCutting=False,freeLabour=False,qualified=qualified,spendDiscount=pricing["thresholdDiscount"],
-                addOnDiscount=pricing["recommendationDiscount"],cuttingWaived=False,labourWaived=False)
+                discountPct=pct,freeCutting=False,freeLabour=False,qualified=qualified,spendDiscount=0,
+                addOnDiscount=addon,cuttingWaived=False,labourWaived=False)
             if tender_only:
                 cash=payload.get("tender")=="PAY_AT_PICKUP"
                 quote.update(isDemo=False,tender="PAY_AT_PICKUP" if cash else "ONLINE",canProceedToBooking=cash,
                     paymentGateway={"required":not cash,"webTestEnabled":not cash,"onlineHoldAvailable":True,"payAtPickupAvailable":True})
                 quote["summary"].update(basePayableAmount=200,finalPayableAmount=200 if cash else 205,totalFee=0 if cash else 5)
-            if progress_case[0]=="large-spend":
-                pricing.update(thresholdDiscount=eligible*.15,thresholdQualified=True,recommendationDiscount=0,totalDiscount=eligible*.15)
-                pricing["spendProgress"].update(minimum=100,remaining=0,discountPct=15,qualified=True,spendDiscount=eligible*.15,addOnDiscount=0)
-            elif progress_case[0]=="fee-only":
-                pricing.update(thresholdDiscount=0,thresholdQualified=True,recommendationDiscount=0,totalDiscount=0,labourFee=0)
-                pricing["spendProgress"].update(minimum=100,remaining=0,discountPct=0,qualified=True,spendDiscount=0,addOnDiscount=0,freeLabour=True,labourWaived=True)
+            if progress_case[0]=="fee-only":
+                quote["sales"]["recommendations"]=[]
+                pricing["labourFee"]=0
+                pricing["spendProgress"].update(freeLabour=True,labourWaived=True)
             elif progress_case[0]=="legacy":
                 pricing.pop("spendProgress")
+                quote["sales"]["recommendations"]=[]
             return send({"success":True,"data":quote})
         if path == "/api/v1/payments/razorpay/web-checkout":
             data = req.post_data_json
@@ -218,34 +218,38 @@ def run_fixture(page, context, width):
     expect(offers.get_by_role("listitem")).to_have_count(4)
     expect(offers.locator('del').first).to_have_text("₹100")
     expect(offers.get_by_label('Offer price ₹90',exact=True)).to_be_visible()
-    progress=offers.get_by_role("region",name="Spend benefit")
+    progress=offers
+    expect(add).to_be_disabled()
     expect(progress.get_by_text("₹200 of ₹250 in eligible fish",exact=True)).to_be_visible()
-    expect(progress.get_by_text("Add ₹50 more in eligible fish to unlock 2% off.",exact=True)).to_be_visible()
+    expect(progress.get_by_text("Add ₹50 more in eligible fish to unlock 10% off one extra fish.",exact=True)).to_be_visible()
     expect(progress.get_by_role("progressbar")).to_have_attribute("value","200")
     image=offers.locator('li').first.locator('img')
     expect(image).to_have_attribute("src","/fixture/extra.svg")
     page.wait_for_function("() => document.querySelector('img[src=\"/fixture/extra.svg\"]')?.naturalWidth > 0")
     expect(offers.locator("li").nth(1).locator("img")).to_have_count(0)
+    # Server configuration now puts the same base basket exactly at the minimum.
+    progress_case[0]="qualified"
+    page.reload()
+    expect(add).to_be_enabled()
+    expect(progress.get_by_text("Offer unlocked",exact=True)).to_be_visible()
     if "--checkout-progress-only" in sys.argv:
         add.click()
-        expect(progress.get_by_text("Spend target reached",exact=True)).to_be_visible()
-        expect(progress.get_by_text("Your ₹10 add-on discount saves as much or more, so it applies instead of the spend discount.",exact=True)).to_be_visible()
+        expect(progress.get_by_text("You save ₹10 on your selected extra.",exact=True)).to_be_visible()
+        expect(progress.get_by_text("₹200 of ₹200 in eligible fish",exact=True)).to_be_visible()
         expect(page.get_by_text("Extra fish discount",exact=True)).to_be_visible()
+        expect(page.get_by_text("Spend benefit",exact=True)).to_have_count(0)
         remove.click()
         expect(progress.get_by_role("progressbar")).to_have_attribute("value","200")
-        progress_case[0]="large-spend"
-        page.reload()
-        expect(progress.get_by_text("Applied to this order: ₹30 spend discount.",exact=True)).to_be_visible()
         expect(page.get_by_text("Extra fish discount",exact=True)).to_have_count(0)
         progress_case[0]="fee-only"
         page.reload()
-        expect(progress.get_by_text("Applied to this order: free labour.",exact=True)).to_be_visible()
+        expect(page.get_by_text("Unlocked: free labour.",exact=True)).to_be_visible()
         progress_case[0]="legacy"
         page.reload()
         expect(confirm).to_be_visible()
-        expect(progress).to_have_count(0)
+        expect(page.get_by_text("Checkout offer",exact=True)).to_have_count(0)
         assert not errors and not bad_routes and not payment_calls and not confirms
-        print(f"PASS {width}px: spend win, add-on win, fee-only, missing rule, configured gap, server eligible spend, winner-only outcome, loaded quote photo, missing-photo fallback and add/remove; no booking or payment.",flush=True)
+        print(f"PASS {width}px: locked and unlocked add-on, fee-only, missing rule, configured gap, qualifying base spend, no cart-wide discount, loaded quote photo, missing-photo fallback and add/remove; no booking or payment.",flush=True)
         return
     badge = page.get_by_text("FREE · ₹0",exact=True).first
     assert badge.evaluate("(e)=>getComputedStyle(e).color")== "rgb(161, 25, 48)"
@@ -279,9 +283,11 @@ def run_fixture(page, context, width):
     assert calls[-1] == sales
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "horizontal overflow"
     if "--offers-only" in sys.argv:
+        remove.click()
+        expect(add).to_be_enabled()
         empty_offers[0]=True
         page.reload()
-        expect(offers.get_by_text("No eligible add-on fish for this cart.",exact=True)).to_be_visible()
+        expect(page.get_by_text("No eligible add-on fish are available for this cart.",exact=True)).to_be_visible()
         assert not errors and not bad_routes and not confirms
         print(f"PASS {width}px: 4 real quote candidates, prices, free badges, add/remove, no-eligible state, seven dates, failed/confirmed time, unconfirmed day does not submit. No booking made.",flush=True)
         return
@@ -319,8 +325,8 @@ def run_fixture(page, context, width):
     day.select_option(DAY)
     slot.select_option(TIME)
     expect(pay).to_be_visible()
-    expect(page.get_by_text("Spend benefit", exact=True)).to_be_visible()
-    expect(page.get_by_text("Extra fish discount", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Spend benefit", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Extra fish discount", exact=True)).to_be_visible()
     pay.click()
     expect(page.get_by_text("An earlier test order is still open.", exact=False)).to_be_visible()
     assert payment_calls == ["start","check"]

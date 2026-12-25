@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import React, { useState } from 'react';
 
 const rupees = new Intl.NumberFormat('en-IN', {
@@ -47,7 +49,7 @@ export function SalesPulse({ days }) {
               <div>
                 <strong>No money collected in the last 7 days.</strong>
                 <p className="pf-dashboard-chart-note">Completed payments will appear here.</p>
-                <a className="pf-dashboard-link" href="/admin/transactions">View transactions →</a>
+                <Link prefetch={false} className="pf-dashboard-link" href="/admin/transactions">View transactions →</Link>
               </div>
             </div>
           ) : (
@@ -82,7 +84,7 @@ export function SalesPulse({ days }) {
                     <strong>{dayFormat.format(new Date(active.day + 'T00:00:00Z'))}</strong>
                     {' · ' + rupees.format(total(active)) + ' · ' + active.count + (active.count === 1 ? ' paid transaction' : ' paid transactions')}
                   </span>
-                  <a className="pf-dashboard-link" href={transactionLink(active.day)}>View day’s transactions →</a>
+                  <Link prefetch={false} className="pf-dashboard-link" href={transactionLink(active.day)}>View day’s transactions →</Link>
                 </div>
               )}
             </>
@@ -102,7 +104,7 @@ export function StockWatch({ items, lowThreshold, availableKg, reservedKg }) {
           <span className="pf-dashboard-eyebrow">Inventory</span>
           <h2 id="dashboard-stock" className="pf-dashboard-section-heading">Stock to watch</h2>
         </div>
-        <a className="pf-dashboard-link" href="/admin/fish?stock=low">View low stock →</a>
+        <Link prefetch={false} className="pf-dashboard-link" href="/admin/fish?stock=low">View low stock →</Link>
       </div>
       <dl className="pf-dashboard-metrics">
         <div className="pf-dashboard-metric"><dt>Available</dt><dd>{weights.format(availableKg)} <small>kg</small></dd></div>
@@ -113,7 +115,7 @@ export function StockWatch({ items, lowThreshold, availableKg, reservedKg }) {
         : <ul className="pf-dashboard-stock-list">
           {items.map((fish) => (
             <li key={fish.id}>
-              <a href={'/admin/fish?search=' + encodeURIComponent(fish.name)}>
+              <Link prefetch={false} href={'/admin/fish?search=' + encodeURIComponent(fish.name)}>
                 <span className="pf-dashboard-stock-label">
                   <strong>{fish.name}</strong>
                   <span data-out={fish.available === 0}>
@@ -125,7 +127,7 @@ export function StockWatch({ items, lowThreshold, availableKg, reservedKg }) {
                   <span data-stock="reserved" style={{ width: (fish.reserved / ceiling * 100) + '%' }} />
                 </span>
                 <small>{weights.format(fish.reserved)} kg reserved</small>
-              </a>
+              </Link>
             </li>
           ))}
         </ul>}

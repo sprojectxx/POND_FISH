@@ -30,6 +30,7 @@ function AccountPageContent() {
   const router = useRouter();
   const initialTab = searchParams?.get('tab');
   const initialBooking = searchParams?.get('booking');
+  const redirectToCart = initialTab === 'cart';
 
   const [session, setSession] = useState(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -38,7 +39,11 @@ function AccountPageContent() {
   );
 
   // Account data states
-  const [loading, setLoading] = useState(false);
+  const [details, setDetails] = useState(null);
+  const token = session?.token;
+  const currentDetails = details?.token === token && details?.tab === activeTab ? details : null;
+  const loading = !currentDetails;
+  const { subscriptionData = null, ledger = null, profileData = null, transactions = null } = currentDetails || {};
   const [errorMsg, setErrorMsg] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
 
@@ -51,11 +56,6 @@ function AccountPageContent() {
   const [bookingFilter, setBookingFilter] = useState('ALL');
   const [expandedBookingId, setExpandedBookingId] = useState(null);
 
-  const [subscriptionData, setSubscriptionData] = useState(null);
-  const [ledger, setLedger] = useState(null);
-
-  const [profileData, setProfileData] = useState(null);
-  const [transactions, setTransactions] = useState(null);
   const [savingProfile, setSavingProfile] = useState(false);
 
   const syncSession = useCallback(() => {
@@ -82,50 +82,53 @@ function AccountPageContent() {
     }
   }, [initialTab, initialBooking, router]);
 
-  const fetchAccountData = useCallback(async () => {
-    const current = getCustomerSession();
-    if (!current?.token) return;
-    setLoading(true);
+  // Only load the active panel. The bookings summary still needs the plan and balance.
+  useEffect(() => {
+    setDetails(null);
     setErrorMsg(null);
-    try {
-      const [subRes, ledgerRes, profRes, txRes] = await Promise.all([
-        customerFetch('/api/v1/customer/subscription'),
-        customerFetch('/api/v1/customer/subscription/ledger'),
-        customerFetch('/api/v1/customer/profile'),
-        customerFetch('/api/v1/customer/transactions'),
-      ]);
+    setSuccessMsg(null);
+    if (!token || redirectToCart) return;
+    const controller = new AbortController();
+    const isCurrent = () => !controller.signal.aborted && getCustomerSession()?.token === token;
+    const read = async (path) => {
+      const res = await customerFetch(path, { signal: controller.signal });
+      return res.ok ? res.data?.data ?? null : null;
+    };
+    const list = value => Array.isArray(value) ? value : null;
 
-      setSubscriptionData(subRes.ok ? subRes.data?.data ?? null : null);
-      const entries = ledgerRes.ok ? ledgerRes.data?.data?.entries ?? ledgerRes.data?.data : null;
-      setLedger(Array.isArray(entries) ? entries : null);
-      const profile = profRes.ok ? profRes.data?.data : null;
-      setProfileData(profile ? {
-        name: profile.name || '',
-        area: profile.area || '',
-        age: profile.age ? String(profile.age) : '',
-      } : null);
-      const payments = txRes.ok ? txRes.data?.data?.transactions ?? txRes.data?.data : null;
-      setTransactions(Array.isArray(payments) ? payments : null);
-    } catch {
-      setSubscriptionData(null);
-      setLedger(null);
-      setProfileData(null);
-      setTransactions(null);
-      setErrorMsg('Unable to load your account details right now.');
-    } finally {
-      setLoading(false);
+    async function loadPanel() {
+      try {
+        const panel = { token, tab: activeTab };
+        if (activeTab === 'profile') {
+          const [profile, payments] = await Promise.all([
+            read('/api/v1/customer/profile'), read('/api/v1/customer/transactions'),
+          ]);
+          panel.profileData = profile ? {
+            name: profile.name || '', area: profile.area || '', age: profile.age ? String(profile.age) : '',
+          } : null;
+          panel.transactions = list(payments?.transactions ?? payments);
+        } else {
+          const [subscriptionData, ledgerData] = await Promise.all([
+            read('/api/v1/customer/subscription'),
+            activeTab === 'subscription' ? read('/api/v1/customer/subscription/ledger') : null,
+          ]);
+          panel.subscriptionData = subscriptionData;
+          panel.ledger = list(ledgerData?.entries ?? ledgerData);
+        }
+        if (isCurrent()) setDetails(panel);
+      } catch {
+        if (!isCurrent()) return;
+        setDetails({ token, tab: activeTab });
+        setErrorMsg('Unable to load your account details right now.');
+      }
     }
-  }, []);
+
+    loadPanel();
+    return () => controller.abort();
+  }, [activeTab, token, redirectToCart]);
 
   useEffect(() => {
-    if (session?.token) {
-      fetchAccountData();
-    }
-  }, [session?.token, fetchAccountData]);
-
-  useEffect(() => {
-    const token = session?.token;
-    if (!token) {
+    if (!token || activeTab !== 'bookings' || redirectToCart) {
       setBookingHistory(null);
       return;
     }
@@ -151,7 +154,7 @@ function AccountPageContent() {
 
     loadBookingHistory();
     return () => controller.abort();
-  }, [session?.token, bookingRetry]);
+  }, [token, activeTab, redirectToCart, bookingRetry]);
 
   const handleSaveProfile = async (draft) => {
     if (savingProfile) return false;
@@ -168,16 +171,16 @@ function AccountPageContent() {
         method: 'PATCH',
         body: JSON.stringify(input),
       });
+      if (getCustomerSession()?.token !== token) return false;
       if (!res.ok || !res.data?.success) {
         setErrorMsg(res.data?.error?.message || 'Failed to update profile.');
         return false;
       }
       const saved = res.data.data || input;
-      setProfileData({
-        name: saved.name || '',
-        area: saved.area || '',
-        age: saved.age ? String(saved.age) : '',
-      });
+      setDetails(current => current?.token === token && current.tab === 'profile' ? {
+        ...current,
+        profileData: { name: saved.name || '', area: saved.area || '', age: saved.age ? String(saved.age) : '' },
+      } : current);
       setSuccessMsg('Profile updated.');
       return true;
     } catch {
@@ -234,10 +237,7 @@ function AccountPageContent() {
               onClick={() => {
                 clearCustomerSession();
                 setBookingHistory(null);
-                setSubscriptionData(null);
-                setLedger(null);
-                setProfileData(null);
-                setTransactions(null);
+                setDetails(null);
               }}
               style={{
                 padding: '9px 16px',
@@ -309,13 +309,13 @@ function AccountPageContent() {
             <div className="pf-account-kpi-card">
               <div className="pf-account-kpi-label">Active Plan</div>
               <div className="pf-account-kpi-value" style={{ color: '#0f2c59' }}>
-                {activePlan ? (activePlan.planTitle || activePlan.title || 'Active Plan') : 'No Active Plan'}
+                {loading ? '…' : !subscriptionData ? 'Unavailable' : activePlan ? (activePlan.planTitle || activePlan.title || 'Active Plan') : 'No Active Plan'}
               </div>
             </div>
             <div className="pf-account-kpi-card">
               <div className="pf-account-kpi-label">Wallet Balance</div>
               <div className="pf-account-kpi-value" style={{ color: '#059669' }}>
-                ₹{Number(walletBalance || 0).toLocaleString('en-IN')}
+                {loading ? '…' : !subscriptionData ? 'Unavailable' : `₹${Number(walletBalance || 0).toLocaleString('en-IN')}`}
               </div>
             </div>
             <div className="pf-account-kpi-card">

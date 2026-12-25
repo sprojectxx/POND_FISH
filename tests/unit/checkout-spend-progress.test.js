@@ -16,7 +16,7 @@ function quote({minimum=350, discountPct=10, freeCutting=false, freeLabour=false
 }
 
 test('remaining uses paise and the current server rule; no extra discount below the threshold',()=>{
-  const {progress:p}=quote({minimum:300.11,discountPct:7.25,items:[{fishId:a,subtotal:299.83}]});
+  const {progress:p}=quote({minimum:300.11,recommendationPct:7.25,items:[{fishId:a,subtotal:299.83}]});
   assert.deepEqual([p.minimum,p.eligibleSpend,p.remaining,p.discountPct,p.qualified,p.spendDiscount],
     [300.11,299.83,.28,7.25,false,0]);
 });
@@ -26,29 +26,26 @@ test('fee and discounted/subscription lines do not add to eligible spend',()=>{
     itemBreakdown:[{fishId:a,extraAmount:160},{fishId:b,extraAmount:50},{fishId:'subscription',subCreditAmount:25,extraAmount:75}]}});
   assert.equal(p.eligibleSpend,160); assert.equal(p.remaining,50); assert.equal(p.qualified,false);
 });
-test('exact threshold and above threshold report actual applied discount and only enabled waived fees',()=>{
+test('reaching the minimum without an extra never discounts the base; eligible fee waivers still apply',()=>{
   for (const eligible of [160,230]) {
     const {progress:p}=quote({minimum:160,items:[{fishId:a,subtotal:eligible}],cutting:15,freeCutting:true,freeLabour:true});
     assert.deepEqual([p.qualified,p.remaining,p.spendDiscount,p.addOnDiscount,p.freeCutting,p.cuttingWaived,p.freeLabour,p.labourWaived],
-      [true,0,eligible*.1,0,true,true,false,false]);
+      [true,0,0,0,true,true,false,false]);
   }
 });
-test('larger add-on and exact tie apply only add-on, while fee waivers still apply',()=>{
-  for (const discountPct of [4,5]) {
-    const {progress:p}=quote({minimum:200,discountPct,freeLabour:true,labour:5,
-      items:[{fishId:a,subtotal:100},{fishId:b,subtotal:100}],addOn:true});
-    assert.deepEqual([p.qualified,p.spendDiscount,p.addOnDiscount,p.labourWaived],[true,0,10,true]);
-  }
-});
-test('threshold win never counts the smaller add-on discount',()=>{
-  const {progress:p,p:price}=quote({minimum:190,discountPct:7,
+test('the original cart qualifies before the extra, whose own rate is independent of the old basket rate',()=>{
+  const {progress:p}=quote({minimum:100,discountPct:99,recommendationPct:7.25,freeLabour:true,labour:5,
     items:[{fishId:a,subtotal:100},{fishId:b,subtotal:100}],addOn:true});
-  assert.deepEqual([p.spendDiscount,p.addOnDiscount,price.totalDiscount],[14,0,14]);
+  assert.deepEqual([p.qualified,p.eligibleSpend,p.spendDiscount,p.addOnDiscount,p.labourWaived],[true,100,0,7.25,true]);
+});
+test('an extra cannot unlock itself even when it would push the basket above the minimum',()=>{
+  assert.throws(()=>quote({minimum:1500,items:[{fishId:a,subtotal:1300},{fishId:b,subtotal:250}],addOn:true}),
+    {code:'RECOMMENDATION_UNAVAILABLE'});
 });
 test('fee-only offer can unlock without a percentage or change in discounts',()=>{
-  const {progress:p}=quote({minimum:250,discountPct:0,freeLabour:true,labour:8});
+  const {progress:p}=quote({minimum:250,recommendationPct:0,freeLabour:true,labour:8});
   assert.deepEqual([p.qualified,p.discountPct,p.spendDiscount,p.labourWaived],[true,0,0,true]);
-  assert.equal(quote({discountPct:0,freeLabour:true,labour:0}).progress,null);
+  assert.equal(quote({recommendationPct:0,freeLabour:true,labour:0}).progress,null);
 });
 test('missing, disabled, inconsistent or legacy quote metadata never invents a target',()=>{
   const {c,p}=quote();
@@ -66,7 +63,7 @@ test('missing, disabled, inconsistent or legacy quote metadata never invents a t
 test('production prepare/finish exposes selected catalogue image and public progress but not snapshot metadata',async()=>{
   const {readFileSync}=require('node:fs');
   const {runInNewContext}=require('node:vm');
-  const {c}=quote();
+  const {c}=quote({minimum:250});
   const d='dddddddd-dddd-dddd-dddd-dddddddddddd', controls={...c,eligibleFishIds:[b,d]};
   const photo='/catalogue/fish-b.webp';
   const input=[{fishId:a,quantity:1}], rows=[
@@ -98,8 +95,8 @@ test('production prepare/finish exposes selected catalogue image and public prog
     const {sales,snapshot}=await finish(db,state,{extraPayableAmount:selected?350:250,itemBreakdown:[]});
     const progress=sales.pricing.spendProgress;
     assert.equal(sales.recommendations[0].imageUrl,photo); assert.equal(sales.recommendations[1].imageUrl,null);
-    assert.equal(progress.remaining,selected?0:100); assert.equal(progress.spendDiscount,selected?35:0);
-    assert.equal(progress.addOnDiscount,0); assert.equal(progress.qualified,!!selected);
+    assert.equal(progress.remaining,0); assert.equal(progress.spendDiscount,0);
+    assert.equal(progress.eligibleSpend,250); assert.equal(progress.addOnDiscount,selected?10:0); assert.equal(progress.qualified,true);
     assert.equal(Object.hasOwn(snapshot.pricing,'spendProgress'),false);
     assert.equal(sales.pricing.basePayableAmount,snapshot.pricing.basePayableAmount);
   }

@@ -45,10 +45,11 @@ function prepareSave(controls, saved) {
   else if (candidate.eligibleFishIds.length > 250) problem = 'Select no more than 250 recommended fish.';
   else if (['cutting', 'labour'].some(k => candidate[k].enabled && !validNumber(candidate[k].amount, .01, 100000, 2)))
     problem = 'Enter a fee from ₹0.01 to ₹100,000 for each charge that is on, or turn the charge off.';
-  else if (candidate.threshold.enabled && (!validNumber(candidate.threshold.minimum, .01, 10000000, 2) ||
-      !validNumber(candidate.threshold.discountPct, 0, 100, 2))) problem = 'Enter a valid minimum spend and a discount from 0 to 100% in Spend benefits.';
-  else if (candidate.threshold.enabled && !candidate.threshold.discountPct && !candidate.threshold.freeCutting && !candidate.threshold.freeLabour)
-    problem = 'Choose an extra discount or a fee waiver in Spend benefits.';
+  else if (candidate.threshold.enabled && !validNumber(candidate.threshold.minimum, .01, 10000000, 2))
+    problem = 'Enter the minimum eligible spend for the checkout offer.';
+  else if (candidate.threshold.enabled && (!candidate.recommendationPct || !candidate.eligibleFishIds.length) &&
+      !candidate.threshold.freeCutting && !candidate.threshold.freeLabour)
+    problem = 'Select at least one fish and set its offer percentage, or choose a fee waiver.';
 
   return { candidate, problem, changed: JSON.stringify(candidate) !== JSON.stringify(saved) };
 }
@@ -101,7 +102,7 @@ function ScheduledBooking({ fish, savedWindowCount, saved, draft, onChange, savi
   return <Section title="Scheduled booking"
     badge={saved.supported
       ? <span className={styles.policyBadge}>{legacy ? 'Existing windows' : saved.configured ? (saved.enabled ? 'Saved: ON' : 'Saved: OFF') : 'Not configured'}</span>
-      : <span className={styles.previewBadge}>UI preview only</span>}
+      : null}
     copy="Choose whether customers can schedule pickup in the next seven days and which fish can be booked ahead.">
     <div className={styles.switchRow}>
       <div>
@@ -109,7 +110,7 @@ function ScheduledBooking({ fish, savedWindowCount, saved, draft, onChange, savi
         <p>{legacy && !pending ? 'Existing pickup windows remain in use.' :
           enabled ? 'Allow advance pickup for eligible fish.' : 'Standard pickup only.'}</p>
       </div>
-      <button type="button" role="switch" aria-checked={enabled} aria-label="Allow scheduled booking" disabled={saving}
+      <button type="button" role="switch" aria-checked={enabled} aria-label="Allow scheduled booking" disabled={saving || !saved.supported}
         className={styles.switch} data-on={enabled} onClick={() => onChange({ enabled: !enabled, eligibleFishIds: eligible })}>
         <span aria-hidden="true" /><strong>{enabled ? 'ON' : 'OFF'}</strong>
       </button>
@@ -142,7 +143,7 @@ function ScheduledBooking({ fish, savedWindowCount, saved, draft, onChange, savi
       {pending && !problem && <p className={styles.previewNotice}>Unsaved scheduling changes. Use the reason and Save controls below. Existing orders are not changed.</p>}
       <p className={styles.note}>For now, scheduled online checkout is available only for orders with no payment due. Orders requiring online payment must use standard pickup.</p>
     </> : <>
-      <p className={styles.previewNotice}>Design review only. These booking choices are not saved, sent to customers, or applied by Save controls. Existing pickup rules and orders remain unchanged.</p>
+      <p className={styles.previewNotice}>Scheduled booking settings are unavailable until the store database is updated. Existing pickup rules and orders are unchanged.</p>
       {savedWindowCount > 0 && <p className={styles.note}>{savedWindowCount} existing pickup {savedWindowCount === 1 ? 'window remains' : 'windows remain'} configured under the current booking rules.</p>}
     </>}
   </Section>;
@@ -192,7 +193,7 @@ export default function SalesControls() {
   }
 
   return <div className={'pf-admin-page-shell ' + styles.page}>
-    <AdminPageHeader title="Sales Controls" subtitle="Manage website checkout offers, fees and spending benefits."
+    <AdminPageHeader title="Sales Controls" subtitle="Manage the website checkout offer, cutting and labour fees, and scheduled booking."
       actions={<button type="button" onClick={load} disabled={busy} className="pf-admin-btn pf-admin-btn-secondary pf-admin-btn-refresh">
         <RefreshIcon size={14} /> {busy ? 'Loading...' : 'Reload saved controls'}
       </button>} />
@@ -210,15 +211,24 @@ export default function SalesControls() {
         <fieldset disabled={busy}>
           <div className={styles.layout}>
             <div className={styles.commercial}>
-            <Section title="Recommended fish" copy="Offer one additional in-stock fish at checkout. Normal cart additions and existing fish discounts do not receive this offer.">
-              <Field label="Discount on the added fish (%)">{amount(controls.recommendationPct, v => set('recommendationPct', v), { max: 100 })}</Field>
-              <div className={styles.caption}><strong>Eligible fish</strong><span>{controls.eligibleFishIds.length} selected</span></div>
-              <Field label="Find fish"><input type="search" value={filter} onChange={e => setFilter(e.target.value)} placeholder="Search fish names" /></Field>
-              <div className={styles.fishList}>
-                {data.fish.filter(f => f.name.toLowerCase().includes(filter.toLowerCase())).map(f =>
-                  <Toggle key={f.id} checked={controls.eligibleFishIds.includes(f.id)} onChange={checked => set('eligibleFishIds', checked ? [...controls.eligibleFishIds, f.id] : controls.eligibleFishIds.filter(id => id !== f.id))}>{f.name}</Toggle>)}
-                {!data.fish.some(f => f.name.toLowerCase().includes(filter.toLowerCase())) && <p className={styles.note}>No matching fish.</p>}
-              </div>
+            <Section title="Spend-to-unlock offer" copy="Show one offer to every customer at checkout. The customer must reach the minimum with eligible fish already in their cart before adding one extra fish at the offer price.">
+              <Toggle checked={controls.threshold.enabled} onChange={v => nested('threshold', 'enabled', v)}>Enable the checkout offer</Toggle>
+              {controls.threshold.enabled && <>
+                <div className={styles.feeGrid}>
+                  <Field label="Minimum eligible spend (₹)">{amount(controls.threshold.minimum, v => nested('threshold', 'minimum', v), { min: .01, max: 10000000 })}</Field>
+                  <Field label="Discount on the extra fish (%)">{amount(controls.recommendationPct, v => set('recommendationPct', v), { max: 100 })}</Field>
+                </div>
+                <div className={styles.caption}><strong>Eligible fish</strong><span>{controls.eligibleFishIds.length} selected</span></div>
+                <Field label="Find fish"><input type="search" value={filter} onChange={e => setFilter(e.target.value)} placeholder="Search fish names" /></Field>
+                <div className={styles.fishList}>
+                  {data.fish.filter(f => f.name.toLowerCase().includes(filter.toLowerCase())).map(f =>
+                    <Toggle key={f.id} checked={controls.eligibleFishIds.includes(f.id)} onChange={checked => set('eligibleFishIds', checked ? [...controls.eligibleFishIds, f.id] : controls.eligibleFishIds.filter(id => id !== f.id))}>{f.name}</Toggle>)}
+                  {!data.fish.some(f => f.name.toLowerCase().includes(filter.toLowerCase())) && <p className={styles.note}>No matching fish.</p>}
+                </div>
+                <Toggle checked={controls.threshold.freeCutting} onChange={v => nested('threshold', 'freeCutting', v)}>Also waive cutting at the minimum</Toggle>
+                <Toggle checked={controls.threshold.freeLabour} onChange={v => nested('threshold', 'freeLabour', v)}>Also waive labour at the minimum</Toggle>
+                <p className={styles.note}>The extra fish, fees, already-discounted fish and subscription-covered fish do not count toward the minimum. The percentage applies only to the extra fish, not the whole cart.</p>
+              </>}
             </Section>
             <Section title="Cutting and labour" copy="Set flat charges per website order. Turn a charge off to display it as free at checkout.">
               <div className={styles.feeGrid}>{['cutting', 'labour'].map(key => <div className={styles.box} key={key}>
@@ -226,18 +236,6 @@ export default function SalesControls() {
                 {controls[key].enabled ? <Field label="Per order (₹)">{amount(controls[key].amount, v => nested(key, 'amount', v), { min: .01, max: 100000 })}</Field> :
                   <strong className={styles.offer}>FREE · ₹0</strong>}
               </div>)}</div>
-            </Section>
-            <Section title="Spend benefits" copy="Reward customers when their eligible fish subtotal reaches a minimum amount. Subscription-covered and already-discounted fish do not count.">
-              <Toggle checked={controls.threshold.enabled} onChange={v => nested('threshold', 'enabled', v)}>Enable a spend benefit</Toggle>
-              {controls.threshold.enabled && <>
-                <div className={styles.feeGrid}>
-                  <Field label="Minimum eligible spend (₹)">{amount(controls.threshold.minimum, v => nested('threshold', 'minimum', v), { min: .01, max: 10000000 })}</Field>
-                  <Field label="Extra discount (%)">{amount(controls.threshold.discountPct, v => nested('threshold', 'discountPct', v), { max: 100 })}</Field>
-                </div>
-                <Toggle checked={controls.threshold.freeCutting} onChange={v => nested('threshold', 'freeCutting', v)}>Waive cutting fee</Toggle>
-                <Toggle checked={controls.threshold.freeLabour} onChange={v => nested('threshold', 'freeLabour', v)}>Waive labour fee</Toggle>
-              </>}
-              <p className={styles.note}>The larger of the two discounts applies, not both. Eligible fee waivers still apply.</p>
             </Section>
             </div>
             <aside className={styles.preview}>

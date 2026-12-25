@@ -1,5 +1,7 @@
 'use client';
 
+import Image from 'next/image';
+
 import { announceAdminSessionChange } from '@/lib/admin-read-flight';
 
 /**
@@ -159,7 +161,8 @@ export default function AdminLoginPage() {
             overflow: 'hidden',
             padding: '6px'
           }}>
-            <img
+            <Image
+              width={64} height={64}
               src="/logo.png"
               alt="PondFish Logo"
               style={{ width: '100%', height: '100%', objectFit: 'contain' }}

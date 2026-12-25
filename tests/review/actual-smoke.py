@@ -74,14 +74,16 @@ def admin(p):
     p.locator("#admin-password").fill("LocalReview!4286")
     waited(p,"/api/v1/admin/auth/login",lambda:p.locator("#admin-signin-button").click())
     p.wait_for_url(re.compile(r"/admin/sales-controls(?:$|\?)"))
-    expect(p.get_by_label("Discount on the added fish (%)",exact=True)).to_be_visible()
+    expect(p.get_by_label("Discount on the extra fish (%)",exact=True)).to_be_visible()
     expect(p.get_by_role("heading",name="Scheduled booking")).to_be_visible()
-    expect(p.get_by_role("heading",name="Spend benefits")).to_be_visible()
+    expect(p.get_by_role("heading",name="Spend-to-unlock offer")).to_be_visible()
     print("PASS admin password login and real Sales Controls read; no settings changed.",flush=True)
 
 def demo(p):
     login_customer(p,DEMO)
     p.goto(URL+"/fish/"+BASE)
+    # Three kg of the regular fish clears the seeded offer minimum before adding the extra.
+    for _ in range(4): p.get_by_role("button",name="Increase weight by 0.5 kg").click()
     p.get_by_role("button",name="Add to cart",exact=True).click()
     p.goto(URL+"/checkout")
     expect(p.get_by_role("button",name="Confirm demo booking")).to_be_visible()

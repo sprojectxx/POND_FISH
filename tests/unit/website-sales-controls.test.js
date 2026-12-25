@@ -5,36 +5,41 @@ const api=require('../../lib/engines/sales-controls');
 const a='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', b='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 const clock=Date.parse('2026-12-23T18:29:00Z'),store='test-shop';
 const slot=()=>({day:'2026-12-24',time:'09:30',capacity:2,fishKg:{[a]:2,[b]:1}});
-const rules=()=>({...api.defaults(),eligibleFishIds:[b],slots:[slot()]});
+const rules=()=>({...api.defaults(),eligibleFishIds:[b],threshold:{...api.defaults().threshold,enabled:true,minimum:100},slots:[slot()]});
 const items = [{fishId:a,quantity:1,subtotal:100},{fishId:b,quantity:1,subtotal:50.05}];
 const coverage = {extraPayableAmount:150.05,itemBreakdown:[]};
 const quote=(r=rules(),params={})=>api.calculateSalesPricing(r,{items,subCoverage:coverage,recommendedFishId:b,...params});
 test('defaults do not promise stock, activate fees or assume promotion eligibility',async()=>{
   const def=await api.readControls({query:async()=>({rows:[]})},store);
-  assert.deepEqual(def,api.defaults());const p=quote(def);assert.deepEqual([p.cuttingFee,p.labourFee,p.totalDiscount,p.basePayableAmount],[0,0,0,150.05]);
+  assert.deepEqual(def,api.defaults());
+  const p=quote(def,{recommendedFishId:null});
+  assert.deepEqual([p.cuttingFee,p.labourFee,p.totalDiscount,p.basePayableAmount],[0,0,0,150.05]);
+  assert.throws(()=>quote(def),{code:'RECOMMENDATION_UNAVAILABLE'});
   assert.deepEqual(await api.listPickupSlots({},store,def,items,clock),[]);
 });
-test('half-up rounding is per eligible promotion, never duplicated',()=>{
+test('one extra fish gets the configured rate only after the original cart qualifies',()=>{
   const p=quote();assert.equal(p.totalDiscount,5.01);assert.equal(p.recommendationDiscount,5.01);assert.equal(p.basePayableAmount,145.04);
   assert.equal(quote(rules(),{recommendedFishId:null}).totalDiscount,0);
-  assert.equal(quote(rules(),{items:[items[1]]}).totalDiscount,0);
+  assert.throws(()=>quote(rules(),{items:[items[1]]}),{code:'RECOMMENDATION_UNAVAILABLE'});
+  const r=rules();r.threshold.minimum=100.01;
+  assert.throws(()=>quote(r),{code:'RECOMMENDATION_UNAVAILABLE'});
 });
 test('discounted, unavailable and subscription lines cannot collect the add-on benefit',()=>{
-  for(const fields of [{hasDiscount:true},{physicalAvailable:false},{onlineBookable:false}]) assert.equal(quote(rules(),{items:[items[0],{...items[1],...fields}]}).totalDiscount,0);
-  assert.equal(quote(rules(),{subCoverage:{...coverage,itemBreakdown:[{fishId:b,subCreditAmount:1,coveredQty:.01,extraAmount:49.05}]}}).totalDiscount,0);
-  assert.equal(quote(rules(),{subCoverage:{...coverage,hasActiveSubscription:true}}).totalDiscount,0);
+  for(const fields of [{hasDiscount:true},{physicalAvailable:false},{onlineBookable:false}])
+    assert.throws(()=>quote(rules(),{items:[items[0],{...items[1],...fields}]}),{code:'RECOMMENDATION_UNAVAILABLE'});
+  assert.throws(()=>quote(rules(),{subCoverage:{...coverage,itemBreakdown:[{fishId:b,subCreditAmount:1,coveredQty:.01,extraAmount:49.05}]}}),{code:'RECOMMENDATION_UNAVAILABLE'});
+  assert.throws(()=>quote(rules(),{subCoverage:{...coverage,hasActiveSubscription:true}}),{code:'RECOMMENDATION_UNAVAILABLE'});
 });
-test('spend benefits take the higher discount, waive only selected fees, and never count fees',()=>{
+test('the legacy basket rate is inert; waivers still apply to qualified orders',()=>{
   const r=rules();r.cutting={enabled:true,amount:15};r.labour={enabled:true,amount:8.25};
-  r.threshold={enabled:true,minimum:150,discountPct:4,freeCutting:true,freeLabour:false};
-  const p=quote(r);assert.equal(p.thresholdDiscount,6);assert.equal(p.recommendationDiscount,0);assert.equal(p.cuttingFee,0);assert.equal(p.labourFee,8.25);assert.equal(p.basePayableAmount,152.30);
-  r.threshold.discountPct=1;assert.equal(quote(r).totalDiscount,5.01);assert.equal(quote(r).thresholdDiscount,0);
-  r.threshold.minimum=150.06;assert.equal(quote(r).thresholdQualified,false);assert.equal(quote(r).cuttingFee,15);
-  r.threshold.minimum=100.01;assert.equal(quote(r,{items:[items[0],{...items[1],hasDiscount:true}]}).thresholdQualified,false);
+  r.threshold={enabled:true,minimum:100,discountPct:80,freeCutting:true,freeLabour:false};
+  const p=quote(r);assert.equal(p.thresholdDiscount,0);assert.equal(p.recommendationDiscount,5.01);assert.equal(p.cuttingFee,0);assert.equal(p.labourFee,8.25);assert.equal(p.basePayableAmount,153.29);
+  r.threshold.minimum=150.06;
+  const plain=quote(r,{recommendedFishId:null});assert.equal(plain.thresholdQualified,false);assert.equal(plain.cuttingFee,15);
 });
-test('threshold cannot overdiscount or discount fees',()=>{
-  const r=rules();r.threshold={enabled:true,minimum:.01,discountPct:100,freeLabour:false,freeCutting:false};
-  r.labour={enabled:true,amount:3};assert.equal(quote(r).basePayableAmount,3);
+test('even a 100% extra-fish discount does not discount the base basket or fees',()=>{
+  const r=rules();r.recommendationPct=100;r.labour={enabled:true,amount:3};
+  assert.equal(quote(r).basePayableAmount,103);
 });
 test('India-local calendar and upper bound across midnight/year-end',()=>{
   assert.equal(api.indiaDay(clock),'2026-12-23');assert.equal(api.indiaDay(clock+60000),'2026-12-24');

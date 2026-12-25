@@ -1,14 +1,22 @@
 'use client';
 
+import Image from 'next/image';
+
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import { Download, ChevronDown, Menu, X } from './Icons';
-import CustomerAuthModal from './CustomerAuthModal';
+import dynamic from 'next/dynamic';
 import HeaderCart from './HeaderCart';
 import cartStyles from './HeaderCart.module.css';
 import { getCustomerSession } from '../lib/customer-session';
+
+// The shared header is on every shop page; most visitors never open the OTP dialog.
+const CustomerAuthModal = dynamic(() => import('./CustomerAuthModal'), {
+  ssr: false,
+  loading: () => <span role="status">Opening sign-in...</span>,
+});
 
 const navLinks = [
   { label: 'Home', href: '/' },
@@ -104,7 +112,8 @@ export default function Header() {
               border: '1px solid #E2E8F0',
               boxShadow: '0 2px 4px rgba(15, 44, 89, 0.06)'
             }}>
-              <img
+              <Image
+                width={36} height={36}
                 src="/logo.png"
                 alt="PondFish"
                 style={{ width: '100%', height: '100%', objectFit: 'contain' }}
@@ -247,7 +256,8 @@ export default function Header() {
                   padding: '2px',
                   border: '1px solid #E2E8F0',
                 }}>
-                  <img
+                  <Image
+                    width={32} height={32}
                     src="/logo.png"
                     alt="PondFish"
                     style={{ width: '100%', height: '100%', objectFit: 'contain' }}
@@ -365,10 +375,9 @@ export default function Header() {
         document.body
       )}
 
-      <CustomerAuthModal
-        open={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-      />
+      {authModalOpen && (
+        <CustomerAuthModal open onClose={() => setAuthModalOpen(false)} />
+      )}
     </header>
   );
 }

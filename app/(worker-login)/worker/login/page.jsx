@@ -73,7 +73,7 @@ export default function WorkerLoginPage() {
         justifyContent: 'center',
         background: '#F0F5FA',
         padding: '24px',
-        fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
+        fontFamily: "var(--font-jakarta), system-ui, -apple-system, sans-serif",
       }}
     >
       <div

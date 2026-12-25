@@ -109,7 +109,7 @@ export default function CheckoutPage() {
       const pending = JSON.parse(localStorage.getItem(attemptKey) || 'null');
       if (matchesPending(pending, selectionKey, baseKey, JSON.parse(selectionKey).salesSelection, JSON.parse(selectionKey).tender) && pending.quote?.webQuoteKey) {
         setReview({ selectionKey, token, quote: pending.quote });
-        setOfferCatalog({ baseKey, token, sales: pending.quote.sales, paymentGateway:pending.quote.paymentGateway });
+        setOfferCatalog({ baseKey, token, historical: true, sales: pending.quote.sales, paymentGateway:pending.quote.paymentGateway });
         return;
       }
       const res = await customerFetch('/api/v1/customer/bookings/preview', {
@@ -120,6 +120,9 @@ export default function CheckoutPage() {
       setReview({ selectionKey, token, quote: res.data.data });
       setOfferCatalog({ baseKey, token, sales: res.data.data.sales, paymentGateway:res.data.data.paymentGateway });
     } catch (err) {
+      // An unsuccessful re-quote must not leave a previously unlocked card active.
+      setOfferCatalog(old => old?.baseKey === baseKey && old.token === token ? null : old);
+      setReview(old => old?.selectionKey === selectionKey && old.token === token ? null : old);
       setErrorMsg(err.message || 'Unable to review the order.');
     } finally {
       setReviewLoading(false);
@@ -365,8 +368,7 @@ export default function CheckoutPage() {
               </>
             )}
           </section>
-          <CheckoutOffers sales={currentSales} pricing={activeReview?.quote.sales?.pricing}
-            signedIn={Boolean(session?.token)} reviewed={Boolean(activeReview)} loading={reviewLoading}
+          <CheckoutOffers sales={offerCatalog?.historical ? null : currentSales}
             selected={salesSelection.recommendedFishId} disabled={!showChoices||changingSale}
             onSelect={id=>updateChoices({...salesSelection,recommendedFishId:id})}/>
           </div>

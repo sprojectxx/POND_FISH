@@ -1,5 +1,7 @@
 'use client';
 
+import Image from 'next/image';
+
 /**
  * Global Admin Shell Layout & Authentication Guard
  * Traceability:
@@ -605,7 +607,8 @@ export default function AdminLayout({ children }) {
               overflow: 'hidden',
               padding: '2px',
             }}>
-              <img
+              <Image
+                width={36} height={36}
                 src="/logo.png"
                 alt="PondFish"
                 style={{ width: '100%', height: '100%', objectFit: 'contain' }}
@@ -682,7 +685,8 @@ export default function AdminLayout({ children }) {
                 border: '1px solid #E2E8F0',
                 boxShadow: '0 1px 3px rgba(15, 44, 89, 0.08)'
               }}>
-                <img
+                <Image
+                  width={28} height={28}
                   src="/logo.png"
                   alt="PondFish"
                   style={{ width: '100%', height: '100%', objectFit: 'contain' }}
@@ -752,7 +756,8 @@ export default function AdminLayout({ children }) {
                   overflow: 'hidden',
                   padding: '2px',
                 }}>
-                  <img
+                  <Image
+                    width={28} height={28}
                     src="/logo.png"
                     alt="PondFish"
                     style={{ width: '100%', height: '100%', objectFit: 'contain' }}
