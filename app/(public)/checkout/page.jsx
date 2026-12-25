@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import CustomerAuthModal from '../components/CustomerAuthModal';
-import OrderReview, { formatAmount } from '../account/OrderReview';
+import OrderReviewSummary, { formatAmount, OrderReviewItems } from '../account/OrderReview';
 import { customerFetch, getCustomerSession } from '../lib/customer-session';
 import { storeLocation } from '../lib/store-location';
 import CheckoutReceipt, { makeReceipt } from './CheckoutReceipt';
@@ -304,6 +304,7 @@ export default function CheckoutPage() {
   const currentSales = offerCatalog?.baseKey === baseKey && offerCatalog?.token === session?.token ? offerCatalog.sales : null;
   const showChoices = choicesReady && session?.token;
   const changingSale = placingOrder || reviewLoading || Boolean(pendingPayment);
+  const showReviewedOrder = Boolean(session?.token && activeReview && !reviewLoading);
   function updateChoices(value) {
     if (changingSale) return;
     setErrorMsg(null);
@@ -340,20 +341,51 @@ export default function CheckoutPage() {
       ) : (
         <div className={styles.grid}>
           <div className={styles.orderColumn}>
-          <section className={styles.panel} aria-label="Order">
-            {session?.token && activeReview && !reviewLoading ? (
-              <OrderReview quote={activeReview.quote} placing={placingOrder}
-                onConfirm={handlePlaceBooking} onEdit={editCart} onTestPay={() => handleTestPayment()}
+            <section className={styles.panel} aria-labelledby="pickup-information-title">
+              <h2 id="pickup-information-title">Store pickup</h2>
+              <div className={styles.pickupDetails}>
+                <div className={styles.pickupLocation}>
+                  <p><strong>{storeLocation.name || 'PondFish'}</strong><br />Boduppal, Hyderabad</p>
+                  <Link href="/contact">Store address and directions</Link>
+                </div>
+                <div className={styles.pickupCollection}>
+                  {showChoices ? <SalesChoices key={choiceContext} sales={currentSales} selection={salesSelection} disabled={changingSale}
+                    onChange={updateChoices} /> : <p>See your pickup deadline and collection details after booking.</p>}
+                </div>
+              </div>
+            </section>
+
+            <section className={styles.panel} aria-label="Order">
+              {showReviewedOrder ? (
+                <OrderReviewItems items={activeReview.quote.items} placing={placingOrder} onEdit={editCart} />
+              ) : (
+                <>
+                  <div className={styles.itemsHeading}>
+                    <h2>Your items</h2>
+                    <button type="button" className="pf-tab-btn" onClick={editCart}>Edit cart</button>
+                  </div>
+                  <ul className={styles.items}>
+                    {localCart.map(item => <li key={item.fishId}><span>{item.name} &middot; {item.weightKg} kg</span><strong>{formatAmount(Number(item.unitPrice || 0) * Number(item.weightKg))}</strong></li>)}
+                  </ul>
+                </>
+              )}
+            </section>
+
+            <CheckoutOffers sales={offerCatalog?.historical ? null : currentSales}
+              selected={salesSelection.recommendedFishId} disabled={!showChoices||changingSale}
+              onSelect={id=>updateChoices({...salesSelection,recommendedFishId:id})}/>
+          </div>
+
+          <aside className={styles.summaryPanel + ' ' + styles.panel} aria-labelledby="order-summary-title">
+            <h2 id="order-summary-title">Order summary</h2>
+            {showReviewedOrder ? (
+              <OrderReviewSummary quote={activeReview.quote} placing={placingOrder}
+                onConfirm={handlePlaceBooking} onTestPay={() => handleTestPayment()}
                 tender={tender} onTender={updateTender} confirmBlocked={Boolean(pendingPayment)} />
             ) : (
               <>
-                <h2>Your items</h2>
-                <ul className={styles.items}>
-                  {localCart.map(item => <li key={item.fishId}><span>{item.name} &middot; {item.weightKg} kg</span><strong>{formatAmount(Number(item.unitPrice || 0) * Number(item.weightKg))}</strong></li>)}
-                </ul>
                 <p>Estimated subtotal: <strong>{formatAmount(subtotal)}</strong></p>
-                <div className={styles.actions}>
-                  <button type="button" className="pf-tab-btn" onClick={editCart}>Edit cart</button>
+                <div className={styles.summaryActions}>
                   {!session?.token ? (
                     <button type="button" className="pf-btn-book" onClick={() => setAuthModalOpen(true)}>Sign in to continue</button>
                   ) : reviewLoading ? <p role="status">Checking prices and available credit...</p> : (
@@ -367,18 +399,6 @@ export default function CheckoutPage() {
                 </div>
               </>
             )}
-          </section>
-          <CheckoutOffers sales={offerCatalog?.historical ? null : currentSales}
-            selected={salesSelection.recommendedFishId} disabled={!showChoices||changingSale}
-            onSelect={id=>updateChoices({...salesSelection,recommendedFishId:id})}/>
-          </div>
-
-          <aside className={styles.pickupPanel + ' ' + styles.panel} aria-label="Pickup information">
-            <h2>Store pickup</h2>
-            <p><strong>{storeLocation.name || 'PondFish'}</strong><br />Boduppal, Hyderabad</p>
-            <Link href="/contact">Store address and directions</Link>
-            {showChoices ? <SalesChoices key={choiceContext} sales={currentSales} selection={salesSelection} disabled={changingSale}
-              onChange={updateChoices} /> : <p>See your pickup deadline and collection details after booking.</p>}
           </aside>
         </div>
       )}
